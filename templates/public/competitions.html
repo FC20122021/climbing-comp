@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>历史比赛 - Allez Climbing Gym</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #ffffff; min-height: 100vh; color: #1a418f; margin-left: 240px;
+        }
+        .page-wrapper { max-width: 900px; margin: 0 auto; padding: 60px 24px; }
+        h1 { text-align: center; color: #1a418f; margin-bottom: 40px; font-size: 32px; }
+        
+        .events-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 24px; }
+        .event-card {
+            display: block; text-decoration: none; color: inherit;
+            background: #e8f7ef; border: 2px solid #0dac67; border-radius: 16px;
+            padding: 30px; transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+        }
+        .event-card:hover { 
+            transform: translateY(-4px); 
+            box-shadow: 0 12px 24px rgba(13,172,103,0.15); 
+            background: #ffffff;
+        }
+        .event-card h2 { font-size: 22px; color: #1a418f; margin-bottom: 12px; }
+        .event-card .event-date { font-size: 14px; color: #0dac67; font-weight: 600; margin-bottom: 16px; }
+        .event-card .event-desc { font-size: 15px; color: #1a418f; opacity: 0.8; line-height: 1.6; }
+        
+        @media (max-width: 768px) {
+            body { margin-left: 0; padding-top: 64px; }
+            h1 { font-size: 26px; }
+            .page-wrapper { padding: 40px 18px; }
+            .events-grid { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    {% include '_public_nav.html' %}
+    <div class="page-wrapper">
+        <h1>🏆 历史比赛</h1>
+        <div class="events-grid">
+            <a href="/competitions/ale2_women" class="event-card">
+                <h2>Ale 2.0 预热女子攀石比赛</h2>
+                <div class="event-date">2026年9月19日</div>
+                <div class="event-desc">回顾这场专属女性的攀岩盛会，点击查看文章与精彩图片。</div>
+            </a>
+            <a href="/competitions/ale2_opening" class="event-card">
+                <h2>Ale 2.0 开业赛</h2>
+                <div class="event-date">具体日期待定</div>
+                <div class="event-desc">阿叻2.0开业盛典，各路高手齐聚一堂，点击查看文章与精彩图片。</div>
+            </a>
+        </div>
+    </div>
+</body>
+</html>

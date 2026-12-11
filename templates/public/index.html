@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Allez Climbing Gym 阿叻室内攀岩馆</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #ffffff; min-height: 100vh; color: #1a418f; margin-left: 240px;
+        }
+        .page-wrapper { max-width: 900px; margin: 0 auto; padding: 60px 24px; }
+
+        /* Hero */
+        .hero { text-align: center; margin-bottom: 50px; }
+        .hero h1 { font-size: 42px; letter-spacing: 2px; margin-bottom: 12px; color: #1a418f; }
+        .hero .en-name { font-size: 18px; letter-spacing: 3px; color: #0dac67; margin-bottom: 16px; text-transform: uppercase; font-weight: 600; }
+        .hero .tagline { font-size: 16px; color: #1a418f; opacity: 0.75; min-height: 24px; }
+
+        /* 近期活动卡片 */
+        .event-highlight { margin-bottom: 30px; }
+        .event-highlight h2 { font-size: 22px; color: #1a418f; margin-bottom: 16px; }
+        .event-card { background: #0dac67; border-radius: 16px; padding: 28px 24px; color: white; }
+        .event-card .event-name { font-size: 24px; font-weight: 700; margin-bottom: 16px; }
+        .event-card .event-meta { display: flex; flex-direction: column; gap: 8px; font-size: 15px; margin-bottom: 20px; opacity: 0.95; }
+        .event-card .event-btn {
+            display: inline-block; padding: 12px 24px; background: #ffffff; color: #0dac67;
+            text-decoration: none; font-size: 16px; font-weight: 700; border-radius: 10px; transition: transform 0.2s;
+        }
+        .event-card .event-btn:hover { transform: translateX(4px); }
+
+        /* 超级早鸟票卡片 - 浅紫色 */
+        .early-bird-card {
+            background: linear-gradient(135deg, #ece0f8 0%, #d3b8ea 100%);
+            border-radius: 16px;
+            padding: 28px 24px;
+            margin-bottom: 40px;
+            color: #1a418f;
+            box-shadow: 0 10px 30px rgba(155,110,200,0.2);
+            position: relative;
+            overflow: hidden;
+        }
+        .early-bird-card::before {
+            content: '🔥';
+            position: absolute;
+            font-size: 180px;
+            opacity: 0.08;
+            right: -20px;
+            top: -40px;
+            pointer-events: none;
+        }
+        .early-bird-info { position: relative; z-index: 1; }
+        .early-bird-info .badge {
+            display: inline-block;
+            background: rgba(255,255,255,0.75);
+            color: #6a1b9a;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: 6px;
+            margin-bottom: 10px;
+            letter-spacing: 1px;
+        }
+        .early-bird-info h3 {
+            font-size: 24px;
+            font-weight: 700;
+            margin-bottom: 12px;
+            color: #1a418f;
+        }
+        .early-bird-info .dates {
+            font-size: 15px;
+            font-weight: 600;
+            color: #7b3fa0;
+            margin-bottom: 12px;
+        }
+        .early-bird-info .highlights {
+            font-size: 15px;
+            color: #1a418f;
+            opacity: 0.9;
+            line-height: 1.9;
+            margin-bottom: 20px;
+        }
+        .early-bird-btn {
+            display: inline-block;
+            background: #ffffff;
+            color: #7b3a9e;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 10px;
+            font-size: 16px;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.2s;
+            font-family: inherit;
+        }
+        .early-bird-btn:hover {
+            transform: translateX(4px);
+        }
+
+        /* 特色卡片 */
+        .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 20px; margin-bottom: 40px; }
+        .card {
+            background: #ffffff; border: 2px solid #0dac67; border-radius: 16px;
+            padding: 26px 22px; transition: transform 0.2s, box-shadow 0.2s, background 0.2s;
+        }
+        .card:hover { transform: translateY(-4px); box-shadow: 0 12px 24px rgba(13,172,103,0.15); background: #e8f7ef; }
+        .card .icon { margin-bottom: 14px; display: flex; align-items: center; }
+        .card .icon svg { display: block; }
+        .card h3 { font-size: 18px; margin-bottom: 8px; color: #1a418f; }
+        .card p { font-size: 14px; color: #1a418f; opacity: 0.75; line-height: 1.7; }
+
+        /* 关于我们 */
+        .about {
+            background: #e8f7ef; border: 2px solid #0dac67; border-radius: 16px;
+            padding: 34px 30px; line-height: 1.9; font-size: 15px; color: #1a418f;
+        }
+        .about h2 { font-size: 24px; margin-bottom: 20px; color: #0dac67; padding-bottom: 12px; border-bottom: 2px solid #0dac67; }
+        .about p { margin-bottom: 16px; }
+        .about p:last-child { margin-bottom: 0; }
+
+        .footer { text-align: center; margin-top: 40px; font-size: 13px; color: #1a418f; opacity: 0.5; }
+
+        /* 弹窗 */
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.75);
+            z-index: 1000;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        .modal-overlay.show { display: flex; }
+        .modal-content {
+            position: relative;
+            max-width: 500px;
+            width: 100%;
+            max-height: 90vh;
+            animation: popIn 0.25s ease-out;
+        }
+        .modal-content img {
+            width: 100%;
+            height: auto;
+            border-radius: 16px;
+            display: block;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.5);
+        }
+        .modal-close {
+            position: absolute;
+            top: -50px;
+            right: 0;
+            background: rgba(255,255,255,0.95);
+            border: none;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            font-size: 22px;
+            font-weight: 700;
+            color: #1a418f;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: background 0.2s;
+        }
+        .modal-close:hover { background: #ffffff; }
+        @keyframes popIn {
+            from { transform: scale(0.9); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        @media (max-width: 768px) {
+            body { margin-left: 0; padding-top: 64px; }
+            .hero h1 { font-size: 28px; letter-spacing: 1px; }
+            .hero .en-name { font-size: 14px; letter-spacing: 2px; }
+            .page-wrapper { padding: 40px 18px; }
+            .event-card .event-name { font-size: 20px; }
+            .about { padding: 24px 20px; }
+            .about h2 { font-size: 20px; }
+            .early-bird-info h3 { font-size: 20px; }
+            .early-bird-info .highlights { font-size: 14px; }
+            .modal-close { top: -45px; width: 36px; height: 36px; font-size: 20px; }
+        }
+    </style>
+</head>
+<body>
+    {% include '_public_nav.html' %}
+    <div class="page-wrapper">
+        <div class="hero">
+            <h1>阿叻室内攀岩馆</h1>
+            <div class="en-name">Allez Climbing Gym</div>
+            <p class="tagline"><!-- 口号待补充 --></p>
+        </div>
+
+        <!-- 近期活动 -->
+        <div class="event-highlight">
+            <h2>🔥 近期活动</h2>
+            <div class="event-card">
+                <div class="event-name">攀岩团队社区赛</div>
+                <div class="event-meta">
+                    <span>📅 2026年12月19日</span>
+                    <span>📍 Allez Climbing Gym 阿叻室内攀岩馆 2.0</span>
+                    <span>📝 深圳市福田区园岭街道笋岗西路2006号深圳市体育馆B1-77</span>
+                </div>
+                <!-- 信息待补充，暂时用灰色不可点击按钮 -->
+                <span class="event-btn" style="background: #e0e0e0; color: #888; cursor: not-allowed;">暂未开放报名</span>
+            </div>
+        </div>
+
+        <!-- 往期活动（新增区域） -->
+        <div class="event-highlight" style="margin-top: 40px;">
+            <h2>📁 往期活动</h2>
+            <!-- 为了区分近期和往期，卡片背景改成了灰色调 -->
+            <div class="event-card" style="background: #7b8f9d;">
+                <div class="event-name">Ale 2.0 预热女子攀石比赛</div>
+                <div class="event-meta">
+                    <span>📅 2026年9月19日 19:00–21:00</span>
+                    <span>📍 Allez Climbing Gym 阿叻室内攀岩馆 1.0</span>
+                    <span>🗺️ 深圳市罗湖区黄贝街道怡景路2008号动漫大厦401</span>
+                    <span>👩 仅限女性会员</span>
+                </div>
+                <!-- 往期活动不需要报名按钮，改成已结束状态 -->
+                <span class="event-btn" style="background: transparent; border: 1px solid white; color: white; opacity: 0.8; cursor: default;">比赛已结束</span>
+            </div>
+            
+            <!-- 如果你原本有两个近期活动，请把第二个活动的代码也粘贴在这里 -->
+            
+        </div>
+
+        <!-- 超级早鸟票卡片 -->
+        <div class="early-bird-card">
+            <div class="early-bird-info">
+                <span class="badge">限量发售</span>
+                <h3>超级早鸟票</h3>
+                <p class="dates">📅 9.14 – 9.20 限时开抢</p>
+                <p class="highlights">
+                    20次卡 ¥1399 · 30次卡 ¥1899 · 100次卡 ¥5899<br>
+                    年卡 ¥3699 · 年卡（送百天卡）¥4800<br>
+                    仅限阿叻会员 · 每人限一张
+                </p>
+                <button class="early-bird-btn" onclick="openPoster()">查看详情 →</button>
+            </div>
+        </div>
+
+        <!-- 特色卡片 -->
+        <div class="cards">
+            <div class="card">
+                <div class="icon">
+                    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#0dac67" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M2 19 L8 6 L12 13"/>
+                        <path d="M10 19 L15 9 L21 19"/>
+                        <line x1="2" y1="19" x2="21" y2="19"/>
+                    </svg>
+                </div>
+                <h3>专业线路</h3>
+                <p>多条难度线路，从新手到高手，定期更换，总有一条适合你。</p>
+            </div>
+            <div class="card">
+                <div class="icon">
+                    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#0dac67" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="8" cy="7" r="2.8"/>
+                        <circle cx="16" cy="7" r="2.8"/>
+                        <path d="M3 19 c0-3 2.2-5 5-5 s5 2 5 5"/>
+                        <path d="M11 19 c0-3 2.2-5 5-5 s5 2 5 5"/>
+                    </svg>
+                </div>
+                <h3>岩友社群</h3>
+                <p>热情友好的攀岩社区，随时找到搭档，一起进步。</p>
+            </div>
+            <div class="card">
+                <div class="icon">
+                    <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#0dac67" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M8 4 h8 v3 a4 4 0 0 1 -8 0 z"/>
+                        <path d="M8 5 H5 v1 a3 3 0 0 0 3 3"/>
+                        <path d="M16 5 h3 v1 a3 3 0 0 1 -3 3"/>
+                        <path d="M10 11 v3 h4 v-3"/>
+                        <path d="M8 20 h8"/>
+                        <path d="M10 14 h4 v6 h-4 z"/>
+                    </svg>
+                </div>
+                <h3>定期赛事</h3>
+                <p>不定期举办攀岩比赛，欢迎报名参加，赢取奖品和荣誉。</p>
+            </div>
+        </div>
+
+        <!-- 关于我们 -->
+        <div class="about">
+            <h2>关于我们</h2>
+            <p>阿叻（Allez）从 2021 年开始，在罗湖动漫大厦的四楼慢慢长起来。那时候只是一群喜欢攀岩的人，想找个地方爬、聊天、待着。后来越来越多的人来了，这里就成了现在的阿叻岩馆。</p>
+            <p>我们有 450 平米的抱石区、顶绳区和先锋区，常年保持 80 条以上线路。线路定期换，有简单的、有难的，新手能玩得开心，老手也能找到挑战。教练都是持证上岗的，场馆里放着 AED，安全这块我们从不含糊。</p>
+            <p>在2026年，阿叻2.0也于福田区八卦岭深圳体育中心正式开始营业，新馆不仅有大片的攀石区域，还有露天的难度可以攀爬。大家在高墙下坐着聊天，就好像在野攀一样。</p>
+            <p>但阿叻不只是个攀岩的地方。联合创始人 Edison 是个闲不住的人——他带队去海边捡垃圾，组织旧物交换，办英语沙龙，当然，也经常拉着一群岩友出去野攀。从室内爬到真实的岩壁上，那种感觉是完全不一样的。如果你也想试试，随时可以找他。</p>
+            <p>很多来过的人说，阿叻最舒服的地方是人。不管你爬得好不好，有没有搭档，来了就有人跟你打招呼。攀岩本来就不该是一个人的事。</p>
+            <p>欢迎你来阿叻，爬一爬，聊一聊，认识几个新朋友。</p>
+        </div>
+
+        <div class="footer">© 2026 Allez Climbing Gym 阿叻室内攀岩馆 · 保留所有权利</div>
+    </div>
+
+    <!-- 海报弹窗 -->
+    <div class="modal-overlay" id="posterModal" onclick="closePoster(event)">
+        <div class="modal-content">
+            <button class="modal-close" onclick="closePoster(event)">✕</button>
+            <img src="{{ url_for('static', filename='images/early_bird.png') }}" alt="超级早鸟票详情">
+        </div>
+    </div>
+
+    <script>
+        function openPoster() {
+            document.getElementById('posterModal').classList.add('show');
+            document.body.style.overflow = 'hidden';
+        }
+        function closePoster(event) {
+            if (event.target.id === 'posterModal' || event.target.classList.contains('modal-close')) {
+                document.getElementById('posterModal').classList.remove('show');
+                document.body.style.overflow = '';
+            }
+        }
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape') {
+                document.getElementById('posterModal').classList.remove('show');
+                document.body.style.overflow = '';
+            }
+        });
+    </script>
+</body>
+</html>

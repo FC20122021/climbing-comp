@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>报名名单 · 珠三角攀岩社区赛</title>
+    <style>
+        * { margin:0; padding:0; box-sizing:border-box; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #ffffff; min-height: 100vh; color: #1a418f; margin-left: 240px;
+        }
+        .page-wrapper { max-width: 720px; margin: 0 auto; padding: 40px 24px; }
+        .container {
+            background: #ffffff; border: 2px solid #0dac67; border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(13,172,103,0.1); padding: 32px 28px;
+        }
+        h1 { text-align: center; font-size: 26px; color: #1a418f; margin-bottom: 8px; }
+        .subtitle { text-align: center; color: #1a418f; opacity: 0.7; font-size: 14px; margin-bottom: 24px; }
+        .count { text-align: center; color: #0dac67; font-weight: 700; font-size: 16px; margin-bottom: 20px; }
+        
+        .team-list { display: flex; flex-direction: column; gap: 16px; }
+        
+        details {
+            background: #fafdfb; border: 1.5px solid #c8e6d6;
+            border-radius: 12px; overflow: hidden;
+        }
+        details[open] { border-color: #0dac67; box-shadow: 0 4px 12px rgba(13,172,103,0.08); }
+        
+        summary {
+            padding: 16px 20px; cursor: pointer; list-style: none;
+            display: flex; justify-content: space-between; align-items: center;
+            font-weight: 700; font-size: 17px; color: #1a418f;
+            background: #e8f7ef; transition: background 0.2s;
+        }
+        summary::-webkit-details-marker { display: none; }
+        summary:hover { background: #d1f0df; }
+        
+        .team-info { display: flex; align-items: center; gap: 12px; }
+        .team-name { font-size: 18px; }
+        .captain-name { font-size: 14px; font-weight: 500; color: #0dac67; }
+        
+        .status-badge {
+            padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 600;
+        }
+        .status-pending { background: #fff3cd; color: #856404; }
+        .status-approved { background: #d4edda; color: #155724; }
+        
+        .members-list {
+            padding: 16px 20px; border-top: 1px dashed #c8e6d6;
+            background: #ffffff; display: flex; flex-wrap: wrap; gap: 10px 20px;
+        }
+        .member-item {
+            font-size: 15px; color: #555; display: flex; align-items: center; gap: 6px;
+        }
+        .member-item::before { content: '👤'; font-size: 14px; opacity: 0.6; }
+        
+        .empty-state { text-align: center; padding: 40px 20px; color: #1a418f; opacity: 0.6; font-size: 16px; }
+        
+        @media (max-width: 768px) {
+            body { margin-left: 0; padding-top: 64px; }
+            .page-wrapper { padding: 20px; }
+            .container { padding: 24px 18px; border-radius: 20px; }
+            h1 { font-size: 22px; }
+            summary { padding: 14px 16px; }
+            .team-name { font-size: 16px; }
+        }
+    </style>
+</head>
+<body>
+    {% include '_public_nav.html' %}
+    <div class="page-wrapper">
+        <div class="container">
+            <h1>报名名单</h1>
+            <p class="subtitle">珠三角攀岩社区赛</p>
+            <p class="count">已报名 {{ teams|length }} 支队伍</p>
+
+            {% if teams %}
+            <div class="team-list">
+                {% for team in teams %}
+                <details>
+                    <summary>
+                        <div class="team-info">
+                            <span class="team-name">{{ team.name }}</span>
+                            <span class="captain-name">队长：{{ team.captain_name }}</span>
+                        </div>
+                        <div>
+                            {% if team.status == 'approved' %}
+                            <span class="status-badge status-approved">✅ 已通过</span>
+                            {% else %}
+                            <span class="status-badge status-pending">⏳ 审核中</span>
+                            {% endif %}
+                        </div>
+                    </summary>
+                    <div class="members-list">
+                        {% for member in team.members %}
+                        <div class="member-item">{{ member.name }} ({{ member.gender }})</div>
+                        {% endfor %}
+                    </div>
+                </details>
+                {% endfor %}
+            </div>
+            {% else %}
+            <div class="empty-state">暂无报名队伍</div>
+            {% endif %}
+        </div>
+    </div>
+</body>
+</html>
