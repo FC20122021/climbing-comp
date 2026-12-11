@@ -12,7 +12,7 @@ from sqlalchemy import text
 app = Flask(__name__)
 
 # ==========================================
-# 数据库配置
+# 数据库配置（强制使用 psycopg2 驱动）
 # ==========================================
 database_url = os.environ.get('DATABASE_URL')
 if database_url:
@@ -56,7 +56,7 @@ class Athlete(db.Model):
     gender = db.Column(db.String(10), nullable=False)
     team_id = db.Column(db.Integer, db.ForeignKey('team.id'), nullable=False)
     
-    is_captain = db.Column(db.Boolean, default=False) # 新增：是否为队长
+    is_captain = db.Column(db.Boolean, default=False) # 是否为队长
     
     xiaohongshu = db.Column(db.String(50))
     climbing_freq = db.Column(db.String(20), nullable=False)
@@ -98,10 +98,11 @@ class CompetitionState(db.Model):
     end_time = db.Column(db.DateTime, nullable=True)
     buffer_end_time = db.Column(db.DateTime, nullable=True)
 
-# -------------------- 启动初始化 --------------------
+# -------------------- 启动初始化（已修复 PG 事务报错） --------------------
 with app.app_context():
     try:
         db.create_all()
+        # 尝试补充旧表缺失的列
         try:
             db.session.execute(text('ALTER TABLE team ADD COLUMN slogan VARCHAR(100)'))
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN xiaohongshu VARCHAR(50)'))
@@ -113,7 +114,8 @@ with app.app_context():
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN is_captain BOOLEAN DEFAULT FALSE'))
             db.session.commit()
         except Exception:
-            pass 
+            # 【核心修复】如果列已经存在报错，必须回滚，否则 PostgreSQL 事务会崩溃
+            db.session.rollback() 
 
         if Judge.query.count() == 0:
             db.session.add(Judge(username='admin', password='admin123', role='admin'))
@@ -126,6 +128,7 @@ with app.app_context():
             db.session.commit()
     except Exception as e:
         print(f'[init_db] {e}')
+        db.session.rollback()
 
 # -------------------- 辅助函数 --------------------
 def get_competition_state():
@@ -193,7 +196,7 @@ def admin_required(f):
         return f(*args, **kwargs)
     return decorated_function
 
-# -------------------- 页面路由 --------------------
+# -------------------- 公共路由 --------------------
 @app.route('/set_language/<lang>')
 def set_language(lang):
     if lang in ['zh', 'en']: session['lang'] = lang
@@ -201,22 +204,35 @@ def set_language(lang):
 
 @app.route('/')
 def index():
-    return render_template('public/index.html') # 假设中文版
+    if session.get('lang') == 'en': return render_template('public/index_en.html')
+    return render_template('public/index.html')
 
 @app.route('/athletes')
 def athletes_list():
     teams = Team.query.order_by(Team.created_at.desc()).all()
+    if session.get('lang') == 'en': return render_template('public/athletes_en.html', teams=teams)
     return render_template('public/athletes.html', teams=teams)
 
-# -------------------- 报名入口逻辑 --------------------
+@app.route('/competitions')
+def competitions():
+    return render_template('public/competitions.html')
+
+@app.route('/competitions/ale2_women')
+def competition_ale2_women():
+    return render_template('public/competition_ale2_women.html')
+
+@app.route('/competitions/ale2_opening')
+def competition_ale2_opening():
+    return render_template('public/competition_ale2_opening.html')
+
+# -------------------- 报名逻辑 --------------------
 @app.route('/signup', methods=['GET'])
 def signup():
-    # 入口页：选择“我是队长”或“我是队员”
+    # 报名入口页
     return render_template('public/signup_entry.html')
 
 @app.route('/signup/create', methods=['GET', 'POST'])
 def signup_create():
-    # 队长建队页
     if request.method == 'POST':
         team_name = request.form.get('team_name', '').strip()
         team_slogan = request.form.get('team_slogan', '').strip()
@@ -225,7 +241,6 @@ def signup_create():
         captain_gender = request.form.get('captain_gender', '').strip()
         country_code = request.form.get('country_code', '+86').strip()
         
-        # 队长个人信息
         xhs = request.form.get('xiaohongshu', '').strip()
         freq = request.form.get('climbing_freq', '').strip()
         years = request.form.get('climbing_years', '').strip()
@@ -233,11 +248,9 @@ def signup_create():
         days = request.form.get('visit_days', '').strip()
         emergency = request.form.get('emergency_contact', '').strip()
 
-        # 校验必填
         if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency]):
             return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）')
 
-        # 校验队名唯一性
         if Team.query.filter_by(name=team_name).first():
             return render_template('public/signup_create.html', error='该团队名称已被占用，请换一个')
 
@@ -261,10 +274,8 @@ def signup_create():
             )
             db.session.add(new_captain)
             db.session.commit()
-            
-            # 建队成功，跳转到团队专属页
             return redirect(url_for('team_dashboard', team_name=team_name))
-        except Exception as e:
+        except Exception:
             db.session.rollback()
             return render_template('public/signup_create.html', error='建队失败，请重试')
 
@@ -272,7 +283,6 @@ def signup_create():
 
 @app.route('/signup/verify', methods=['POST'])
 def signup_verify():
-    # 队员输入团队名进行验证
     team_name = request.form.get('team_name', '').strip()
     team = Team.query.filter_by(name=team_name).first()
     if team:
@@ -307,7 +317,6 @@ def edit_captain(team_name):
     captain = Athlete.query.filter_by(team_id=team.id, is_captain=True).first()
     
     if request.method == 'POST':
-        # 可以修改除了姓名、性别之外的个人信息
         captain.xiaohongshu = request.form.get('xiaohongshu', '').strip()
         captain.climbing_freq = request.form.get('climbing_freq', '').strip()
         captain.climbing_years = request.form.get('climbing_years', '').strip()
@@ -344,7 +353,6 @@ def add_member(team_name):
 
         full_phone = f'{country_code}{phone}'
         
-        # 校验该手机号是否已在本队或整个赛事注册
         if Athlete.query.filter_by(phone=full_phone).first():
             return render_template('public/add_member.html', team=team, error='该手机号已被注册')
 
@@ -363,9 +371,15 @@ def add_member(team_name):
             
     return render_template('public/add_member.html', team=team)
 
-# -------------------- 裁判/管理后台 --------------------
+# -------------------- 报名成功海报页 --------------------
+@app.route('/poster')
+def poster():
+    return render_template('public/poster.html')
+
+# -------------------- 裁判登录与打分 --------------------
 @app.route('/judge/login', methods=['GET'])
 def judge_login():
+    if session.get('lang') == 'en': return render_template('auth/judge_login_en.html', error=None)
     return render_template('auth/judge_login.html', error=None)
 
 @app.route('/judge/login', methods=['POST'])
@@ -387,6 +401,7 @@ def judge_logout():
 @judge_required
 def judge_dashboard():
     routes = Route.query.all()
+    if session.get('lang') == 'en': return render_template('judge/judge_en.html', routes=routes, judge_username=session.get('judge_username'))
     return render_template('judge/judge.html', routes=routes, judge_username=session.get('judge_username'))
 
 @app.route('/api/athlete/<int:number>')
@@ -445,6 +460,7 @@ def api_competition_status():
 def leaderboard_page():
     return render_template('leaderboard.html')
 
+# -------------------- 管理后台 --------------------
 @app.route('/admin/lottery')
 @admin_required
 def admin_lottery():
