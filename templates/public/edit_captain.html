@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>修改队长信息 · {{ team.name }}</title>
+    <style>
+        body { font-family: sans-serif; background: #f5f7fa; margin: 0; padding: 20px; color: #1a418f; }
+        .container { max-width: 600px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h1 { font-size: 22px; text-align: center; margin-bottom: 20px; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: 600; font-size: 14px; }
+        input, select { width: 100%; padding: 10px; border: 1px solid #ddd; border-radius: 8px; box-sizing: border-box; font-size: 15px; background: #fafafa; }
+        .locked { background: #e0e0e0; color: #888; cursor: not-allowed; }
+        .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+        .full-row { grid-column: span 2; }
+        .btn { width: 100%; padding: 14px; background: #0dac67; color: #fff; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 15px; }
+        .back-link { display: block; text-align: center; margin-top: 15px; color: #666; text-decoration: none; font-size: 14px; }
+        @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } .full-row { grid-column: span 1; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>修改队长信息</h1>
+        <p style="text-align: center; color: #e74c3c; font-size: 13px; margin-bottom: 20px;">* 姓名、性别、手机号为锁定状态，不可修改</p>
+        
+        <form method="POST">
+            <div class="grid-2">
+                <div class="form-group"><label>姓名 (锁定)</label><input type="text" value="{{ captain.name }}" class="locked" readonly></div>
+                <div class="form-group"><label>性别 (锁定)</label><input type="text" value="{{ captain.gender }}" class="locked" readonly></div>
+                <div class="form-group full-row"><label>手机号 (锁定)</label><input type="text" value="{{ captain.phone }}" class="locked" readonly></div>
+                
+                <div class="form-group"><label>小红书昵称</label><input type="text" name="xiaohongshu" value="{{ captain.xiaohongshu or '' }}"></div>
+                <div class="form-group"><label>攀岩频率</label>
+                    <select name="climbing_freq">
+                        {% for opt in ['每周1次以下', '每周1-2次', '每周3-4次', '每周5次以上'] %}
+                        <option value="{{ opt }}" {% if captain.climbing_freq == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group"><label>攀岩年限</label>
+                    <select name="climbing_years">
+                        {% for opt in ['不到半年', '半年到1年', '1-2年', '2-3年', '3-5年', '5年以上'] %}
+                        <option value="{{ opt }}" {% if captain.climbing_years == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group"><label>交通耗时</label>
+                    <select name="commute_time">
+                        {% for opt in ['30分钟内', '30-60分钟', '1-1.5小时', '1.5小时以上'] %}
+                        <option value="{{ opt }}" {% if captain.commute_time == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group"><label>主要攀岩时段</label>
+                    <select name="visit_days">
+                        {% for opt in ['工作日为主', '周末为主', '工作日和周末都有', '不固定'] %}
+                        <option value="{{ opt }}" {% if captain.visit_days == opt %}selected{% endif %}>{{ opt }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="form-group full-row"><label>紧急联系人信息</label><input type="text" name="emergency_contact" value="{{ captain.emergency_contact or '' }}"></div>
+            </div>
+            <button type="submit" class="btn">保存修改</button>
+        </form>
+        
+        <a href="{{ url_for('team_dashboard', team_name=team.name) }}" class="back-link">← 返回团队主页</a>
+    </div>
+</body>
+</html>

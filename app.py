@@ -12,11 +12,10 @@ from sqlalchemy import text
 app = Flask(__name__)
 
 # ==========================================
-# 数据库配置（修复了 Render 部署报错的核心部分）
+# 数据库配置
 # ==========================================
 database_url = os.environ.get('DATABASE_URL')
 if database_url:
-    # 核心修复：强制使用 psycopg2 驱动，避免新版 SQLAlchemy 自动寻找 psycopg3
     if database_url.startswith('postgres://'):
         database_url = database_url.replace('postgres://', 'postgresql+psycopg2://', 1)
     elif database_url.startswith('postgresql://'):
@@ -40,11 +39,11 @@ db = SQLAlchemy(app)
 class Team(db.Model):
     __tablename__ = 'team'
     id = db.Column(db.Integer, primary_key=True)
-    name = db.Column(db.String(50), nullable=False)
+    name = db.Column(db.String(50), nullable=False, unique=True) # 队名作为唯一验证凭证
     slogan = db.Column(db.String(100), nullable=False)
     captain_name = db.Column(db.String(50), nullable=False)
     captain_phone = db.Column(db.String(20), nullable=False)
-    status = db.Column(db.String(20), default='pending')
+    status = db.Column(db.String(20), default='pending') # pending / approved
     created_at = db.Column(db.DateTime, default=datetime.now)
     members = db.relationship('Athlete', backref='team', lazy=True)
 
@@ -56,6 +55,8 @@ class Athlete(db.Model):
     phone = db.Column(db.String(20), nullable=False)
     gender = db.Column(db.String(10), nullable=False)
     team_id = db.Column(db.Integer, db.ForeignKey('team.id'), nullable=False)
+    
+    is_captain = db.Column(db.Boolean, default=False) # 新增：是否为队长
     
     xiaohongshu = db.Column(db.String(50))
     climbing_freq = db.Column(db.String(20), nullable=False)
@@ -97,11 +98,10 @@ class CompetitionState(db.Model):
     end_time = db.Column(db.DateTime, nullable=True)
     buffer_end_time = db.Column(db.DateTime, nullable=True)
 
-# -------------------- 启动时初始化数据库及自动补全列 --------------------
+# -------------------- 启动初始化 --------------------
 with app.app_context():
     try:
         db.create_all()
-        # 自动修复旧表结构（补充新增字段）
         try:
             db.session.execute(text('ALTER TABLE team ADD COLUMN slogan VARCHAR(100)'))
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN xiaohongshu VARCHAR(50)'))
@@ -110,6 +110,7 @@ with app.app_context():
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN commute_time VARCHAR(20)'))
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN visit_days VARCHAR(20)'))
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN emergency_contact VARCHAR(100)'))
+            db.session.execute(text('ALTER TABLE athlete ADD COLUMN is_captain BOOLEAN DEFAULT FALSE'))
             db.session.commit()
         except Exception:
             pass 
@@ -125,7 +126,6 @@ with app.app_context():
             db.session.commit()
     except Exception as e:
         print(f'[init_db] {e}')
-        db.session.rollback()
 
 # -------------------- 辅助函数 --------------------
 def get_competition_state():
@@ -201,145 +201,171 @@ def set_language(lang):
 
 @app.route('/')
 def index():
-    if session.get('lang') == 'en': return render_template('public/index_en.html')
-    return render_template('public/index.html')
+    return render_template('public/index.html') # 假设中文版
 
 @app.route('/athletes')
 def athletes_list():
     teams = Team.query.order_by(Team.created_at.desc()).all()
-    if session.get('lang') == 'en': return render_template('public/athletes_en.html', teams=teams)
     return render_template('public/athletes.html', teams=teams)
 
-@app.route('/competitions')
-def competitions():
-    return render_template('public/competitions.html')
-
-@app.route('/competitions/ale2_women')
-def competition_ale2_women():
-    return render_template('public/competition_ale2_women.html')
-
-@app.route('/competitions/ale2_opening')
-def competition_ale2_opening():
-    return render_template('public/competition_ale2_opening.html')
-
-# -------------------- 报名逻辑 --------------------
+# -------------------- 报名入口逻辑 --------------------
 @app.route('/signup', methods=['GET'])
 def signup():
-    message = request.args.get('message', '')
-    msg_type = request.args.get('type', 'success')
-    if session.get('lang') == 'en': return render_template('public/signup_en.html', message=message, msg_type=msg_type)
-    return render_template('public/signup.html', message=message, msg_type=msg_type)
+    # 入口页：选择“我是队长”或“我是队员”
+    return render_template('public/signup_entry.html')
 
-@app.route('/signup', methods=['POST'])
-def signup_post():
-    team_name = request.form.get('team_name', '').strip()
-    team_slogan = request.form.get('team_slogan', '').strip()
-    captain_name = request.form.get('captain_name', '').strip()
-    country_code = request.form.get('country_code', '+86').strip()
-    captain_phone = request.form.get('captain_phone', '').strip()
-    captain_gender = request.form.get('captain_gender', '').strip()
-    
-    captain_xhs = request.form.get('captain_xhs', '').strip()
-    captain_freq = request.form.get('captain_freq', '').strip()
-    captain_years = request.form.get('captain_years', '').strip()
-    captain_commute = request.form.get('captain_commute', '').strip()
-    captain_days = request.form.get('captain_days', '').strip()
-    captain_emergency = request.form.get('captain_emergency', '').strip()
-    
-    m_names = request.form.getlist('member_name[]')
-    m_phones = request.form.getlist('member_phone[]')
-    m_genders = request.form.getlist('member_gender[]')
-    m_xhs = request.form.getlist('member_xhs[]')
-    m_freqs = request.form.getlist('member_freq[]')
-    m_years = request.form.getlist('member_years[]')
-    m_commutes = request.form.getlist('member_commute[]')
-    m_days = request.form.getlist('member_days[]')
-    m_emergencies = request.form.getlist('member_emergency[]')
-    
-    discovery_channel = request.form.get('discovery_channel', '').strip()
-    competition_channel = request.form.get('competition_channel', '').strip()
-    agree_rule = request.form.get('agree_rule')
-    agree_adult = request.form.get('agree_adult')
-    agree_health = request.form.get('agree_health')
-
-    # 【校验团队和队长必填项】
-    if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, 
-                captain_freq, captain_years, captain_commute, captain_days, captain_emergency,
-                discovery_channel, competition_channel]):
-        return redirect(url_for('signup', message='报名失败：请完整填写团队信息、队长信息及背景调查（队长紧急联系人必填）', type='error'))
-
-    if country_code == '+86' and (len(captain_phone) != 11 or not captain_phone.isdigit()):
-        return redirect(url_for('signup', message='大陆手机号应为11位数字', type='error'))
-    elif country_code == '+852' and (len(captain_phone) != 8 or not captain_phone.isdigit()):
-        return redirect(url_for('signup', message='香港手机号应为8位数字', type='error'))
-
-    if not agree_rule or not agree_adult or not agree_health:
-        return redirect(url_for('signup', message='请勾选同意比赛规则、成年确认以及健康免责声明', type='error'))
-
-    # 组装并校验队员信息
-    members = []
-    for i in range(len(m_names)):
-        n, p, g = m_names[i].strip(), m_phones[i].strip(), m_genders[i].strip()
-        f, y, c, d, e = m_freqs[i].strip(), m_years[i].strip(), m_commutes[i].strip(), m_days[i].strip(), m_emergencies[i].strip()
+@app.route('/signup/create', methods=['GET', 'POST'])
+def signup_create():
+    # 队长建队页
+    if request.method == 'POST':
+        team_name = request.form.get('team_name', '').strip()
+        team_slogan = request.form.get('team_slogan', '').strip()
+        captain_name = request.form.get('captain_name', '').strip()
+        captain_phone = request.form.get('captain_phone', '').strip()
+        captain_gender = request.form.get('captain_gender', '').strip()
+        country_code = request.form.get('country_code', '+86').strip()
         
-        # 【队员紧急联系人(e)选填，不参与校验】
-        if not all([n, p, g, f, y, c, d]):
-            return redirect(url_for('signup', message=f'报名失败：队员 {i+1} 的信息未填写完整（除小红书昵称、紧急联系人外均为必填）', type='error'))
+        # 队长个人信息
+        xhs = request.form.get('xiaohongshu', '').strip()
+        freq = request.form.get('climbing_freq', '').strip()
+        years = request.form.get('climbing_years', '').strip()
+        commute = request.form.get('commute_time', '').strip()
+        days = request.form.get('visit_days', '').strip()
+        emergency = request.form.get('emergency_contact', '').strip()
+
+        # 校验必填
+        if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency]):
+            return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）')
+
+        # 校验队名唯一性
+        if Team.query.filter_by(name=team_name).first():
+            return render_template('public/signup_create.html', error='该团队名称已被占用，请换一个')
+
+        full_captain_phone = f'{country_code}{captain_phone}'
+
+        try:
+            new_team = Team(
+                name=team_name,
+                slogan=team_slogan,
+                captain_name=captain_name,
+                captain_phone=full_captain_phone
+            )
+            db.session.add(new_team)
+            db.session.flush()
+
+            new_captain = Athlete(
+                name=captain_name, phone=full_captain_phone, gender=captain_gender,
+                team_id=new_team.id, is_captain=True,
+                xiaohongshu=xhs, climbing_freq=freq, climbing_years=years,
+                commute_time=commute, visit_days=days, emergency_contact=emergency
+            )
+            db.session.add(new_captain)
+            db.session.commit()
             
-        members.append({
-            'name': n, 'phone': p, 'gender': g, 'xhs': m_xhs[i].strip(),
-            'freq': f, 'years': y, 'commute': c, 'days': d, 'emergency': e
-        })
+            # 建队成功，跳转到团队专属页
+            return redirect(url_for('team_dashboard', team_name=team_name))
+        except Exception as e:
+            db.session.rollback()
+            return render_template('public/signup_create.html', error='建队失败，请重试')
 
-    full_captain_phone = f'{country_code}{captain_phone}'
-    captain_member = {
-        'name': captain_name, 'phone': full_captain_phone, 'gender': captain_gender,
-        'xhs': captain_xhs, 'freq': captain_freq, 'years': captain_years,
-        'commute': captain_commute, 'days': captain_days, 'emergency': captain_emergency
-    }
-    all_members = [captain_member] + members
+    return render_template('public/signup_create.html')
 
-    total_members = len(all_members)
-    males = sum(1 for m in all_members if m['gender'] == '男')
-    females = sum(1 for m in all_members if m['gender'] == '女')
+@app.route('/signup/verify', methods=['POST'])
+def signup_verify():
+    # 队员输入团队名进行验证
+    team_name = request.form.get('team_name', '').strip()
+    team = Team.query.filter_by(name=team_name).first()
+    if team:
+        return redirect(url_for('team_dashboard', team_name=team_name))
+    else:
+        return render_template('public/signup_entry.html', error='未找到该团队，请确认团队名称是否正确')
 
-    if total_members < 4 or total_members > 6:
-        return redirect(url_for('signup', message=f'报名失败：团队总人数必须为4-6人，当前{total_members}人', type='error'))
-    if males < 2 or females < 2:
-        return redirect(url_for('signup', message=f'报名失败：团队至少需要2男2女，当前{males}男{females}女', type='error'))
+# -------------------- 团队专属页面 --------------------
+@app.route('/team/<team_name>')
+def team_dashboard(team_name):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    members = Athlete.query.filter_by(team_id=team.id).all()
+    
+    males = sum(1 for m in members if m.gender == '男')
+    females = sum(1 for m in members if m.gender == '女')
+    total = len(members)
+    
+    return render_template('public/team_dashboard.html', team=team, members=members, males=males, females=females, total=total)
 
-    try:
-        new_team = Team(
-            name=team_name,
-            slogan=team_slogan,
-            captain_name=captain_name,
-            captain_phone=full_captain_phone
-        )
-        db.session.add(new_team)
-        db.session.flush() 
-
-        for m in all_members:
-            db.session.add(Athlete(
-                name=m['name'], phone=m['phone'], gender=m['gender'],
-                xiaohongshu=m['xhs'], climbing_freq=m['freq'], climbing_years=m['years'],
-                commute_time=m['commute'], visit_days=m['days'], emergency_contact=m['emergency'],
-                team_id=new_team.id
-            ))
+@app.route('/team/<team_name>/edit_slogan', methods=['POST'])
+def edit_slogan(team_name):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    new_slogan = request.form.get('slogan', '').strip()
+    if new_slogan:
+        team.slogan = new_slogan
         db.session.commit()
-    except Exception as e:
-        db.session.rollback()
-        return redirect(url_for('signup', message='报名失败，请检查信息是否重复', type='error'))
+    return redirect(url_for('team_dashboard', team_name=team_name))
 
-    return redirect(url_for('poster'))
+@app.route('/team/<team_name>/edit_captain', methods=['GET', 'POST'])
+def edit_captain(team_name):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    captain = Athlete.query.filter_by(team_id=team.id, is_captain=True).first()
+    
+    if request.method == 'POST':
+        # 可以修改除了姓名、性别之外的个人信息
+        captain.xiaohongshu = request.form.get('xiaohongshu', '').strip()
+        captain.climbing_freq = request.form.get('climbing_freq', '').strip()
+        captain.climbing_years = request.form.get('climbing_years', '').strip()
+        captain.commute_time = request.form.get('commute_time', '').strip()
+        captain.visit_days = request.form.get('visit_days', '').strip()
+        captain.emergency_contact = request.form.get('emergency_contact', '').strip()
+        db.session.commit()
+        return redirect(url_for('team_dashboard', team_name=team_name))
+        
+    return render_template('public/edit_captain.html', team=team, captain=captain)
 
-@app.route('/poster')
-def poster():
-    return render_template('public/poster.html')
+@app.route('/team/<team_name>/add_member', methods=['GET', 'POST'])
+def add_member(team_name):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    members = Athlete.query.filter_by(team_id=team.id).all()
+    
+    if len(members) >= 6:
+        return render_template('public/team_dashboard.html', team=team, members=members, error='队伍人数已满6人')
+        
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        phone = request.form.get('phone', '').strip()
+        gender = request.form.get('gender', '').strip()
+        country_code = request.form.get('country_code', '+86').strip()
+        xhs = request.form.get('xiaohongshu', '').strip()
+        freq = request.form.get('climbing_freq', '').strip()
+        years = request.form.get('climbing_years', '').strip()
+        commute = request.form.get('commute_time', '').strip()
+        days = request.form.get('visit_days', '').strip()
+        emergency = request.form.get('emergency_contact', '').strip()
+
+        if not all([name, phone, gender, freq, years, commute, days]):
+            return render_template('public/add_member.html', team=team, error='请填写所有必填项')
+
+        full_phone = f'{country_code}{phone}'
+        
+        # 校验该手机号是否已在本队或整个赛事注册
+        if Athlete.query.filter_by(phone=full_phone).first():
+            return render_template('public/add_member.html', team=team, error='该手机号已被注册')
+
+        try:
+            new_member = Athlete(
+                name=name, phone=full_phone, gender=gender, team_id=team.id,
+                is_captain=False, xiaohongshu=xhs, climbing_freq=freq,
+                climbing_years=years, commute_time=commute, visit_days=days, emergency_contact=emergency
+            )
+            db.session.add(new_member)
+            db.session.commit()
+            return redirect(url_for('team_dashboard', team_name=team_name))
+        except Exception:
+            db.session.rollback()
+            return render_template('public/add_member.html', team=team, error='保存失败')
+            
+    return render_template('public/add_member.html', team=team)
 
 # -------------------- 裁判/管理后台 --------------------
 @app.route('/judge/login', methods=['GET'])
 def judge_login():
-    if session.get('lang') == 'en': return render_template('auth/judge_login_en.html', error=None)
     return render_template('auth/judge_login.html', error=None)
 
 @app.route('/judge/login', methods=['POST'])
@@ -455,13 +481,13 @@ def admin_approve_team(team_id):
 def export_signups():
     athletes = Athlete.query.order_by(Athlete.created_at.desc()).all()
     wb = Workbook(); ws = wb.active; ws.title = "报名记录"
-    ws.append(['编号', '姓名', '性别', '手机号', '小红书', '攀岩频率', '攀岩年限', '交通耗时', '主要时段', '紧急联系人', '所属团队', '审核状态', '报名时间'])
+    ws.append(['编号', '姓名', '性别', '手机号', '小红书', '攀岩频率', '攀岩年限', '交通耗时', '主要时段', '紧急联系人', '所属团队', '是否为队长', '审核状态', '报名时间'])
     for athlete in athletes:
         team_status = '审核中' if (athlete.team and athlete.team.status == 'pending') else ('已通过' if athlete.team else '个人')
         ws.append([
             athlete.number or '', athlete.name, athlete.gender or '', athlete.phone, athlete.xiaohongshu or '',
             athlete.climbing_freq or '', athlete.climbing_years or '', athlete.commute_time or '', athlete.visit_days or '',
-            athlete.emergency_contact or '', athlete.team.name if athlete.team else '个人', team_status, 
+            athlete.emergency_contact or '', athlete.team.name if athlete.team else '个人', '是' if athlete.is_captain else '否', team_status, 
             athlete.created_at.strftime('%Y-%m-%d %H:%M:%S') if athlete.created_at else ''
         ])
     output = BytesIO(); wb.save(output); output.seek(0)

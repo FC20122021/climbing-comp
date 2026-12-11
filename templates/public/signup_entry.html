@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>报名入口 · 珠三角攀岩社区赛</title>
+    <style>
+        body { font-family: -apple-system, sans-serif; background: #f5f7fa; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 100vh; color: #1a418f; }
+        .container { background: #fff; border-radius: 20px; padding: 40px 30px; box-shadow: 0 10px 30px rgba(13,172,103,0.1); width: 100%; max-width: 500px; text-align: center; }
+        h1 { font-size: 24px; margin-bottom: 10px; }
+        p.subtitle { color: #666; margin-bottom: 30px; font-size: 15px; }
+        .btn-group { display: flex; flex-direction: column; gap: 15px; }
+        .btn-choice { padding: 20px; border-radius: 12px; text-decoration: none; font-weight: 700; font-size: 18px; transition: transform 0.2s; display: block; }
+        .btn-create { background: #0dac67; color: #fff; }
+        .btn-create:hover { background: #0a8a53; transform: translateY(-2px); }
+        .btn-join { background: #e8f7ef; color: #0dac67; border: 2px solid #0dac67; }
+        .btn-join:hover { background: #d1f0df; transform: translateY(-2px); }
+        
+        .verify-box { margin-top: 20px; display: none; text-align: left; border-top: 1px dashed #ccc; padding-top: 20px; }
+        .verify-box input { width: 100%; padding: 12px; margin-bottom: 10px; border: 1px solid #c8e6d6; border-radius: 8px; box-sizing: border-box; font-size: 16px; }
+        .btn-submit { width: 100%; padding: 12px; background: #0dac67; color: white; border: none; border-radius: 8px; font-size: 16px; cursor: pointer; }
+        .error { color: #e74c3c; font-size: 14px; margin-bottom: 15px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>珠三角攀岩社区赛</h1>
+        <p class="subtitle">团队报名通道（4-6人/队）</p>
+        
+        {% if error %}
+        <div class="error">{{ error }}</div>
+        {% endif %}
+
+        <div class="btn-group">
+            <a href="/signup/create" class="btn-choice btn-create">我是队长，我要创建团队</a>
+            <div class="btn-choice btn-join" onclick="toggleVerify()">已有团队，我要补充信息</div>
+        </div>
+
+        <div class="verify-box" id="verifyBox">
+            <form action="/signup/verify" method="POST">
+                <p style="margin-bottom: 10px; font-size: 14px;">请输入队长创建的团队名称进行验证：</p>
+                <input type="text" name="team_name" placeholder="输入团队名称" required>
+                <button type="submit" class="btn-submit">验证并进入团队</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        function toggleVerify() {
+            const box = document.getElementById('verifyBox');
+            box.style.display = box.style.display === 'block' ? 'none' : 'block';
+        }
+    </script>
+</body>
+</html>

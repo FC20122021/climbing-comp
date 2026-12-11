@@ -1,0 +1,6 @@
+{
+    "files.exclude": {
+        "signup_en.html": true,
+        "signup.html": true
+    }
+}

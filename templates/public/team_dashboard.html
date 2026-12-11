@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ team.name }} · 团队主页</title>
+    <style>
+        body { font-family: sans-serif; background: #f5f7fa; margin: 0; padding: 20px; color: #1a418f; }
+        .container { max-width: 700px; margin: 0 auto; background: #fff; border-radius: 16px; padding: 30px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 20px; border-bottom: 2px solid #0dac67; padding-bottom: 15px; }
+        .header h1 { margin: 0; font-size: 24px; }
+        .status-badge { padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: bold; }
+        .status-pending { background: #fff3cd; color: #856404; }
+        .status-approved { background: #d4edda; color: #155724; }
+        .slogan-box { background: #e8f7ef; padding: 15px; border-radius: 10px; margin-bottom: 20px; display: flex; justify-content: space-between; align-items: center; }
+        .slogan-text { font-style: italic; font-weight: 600; font-size: 16px; }
+        .btn-edit { font-size: 12px; background: #fff; border: 1px solid #ccc; padding: 4px 8px; border-radius: 4px; cursor: pointer; text-decoration: none; color: #333; }
+        .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 20px; background: #fafafa; padding: 15px; border-radius: 10px; }
+        .info-item strong { display: block; font-size: 13px; color: #666; margin-bottom: 4px; }
+        .member-list { margin-top: 20px; }
+        .member-card { display: flex; justify-content: space-between; align-items: center; padding: 12px; border: 1px solid #eee; border-radius: 8px; margin-bottom: 10px; }
+        .captain-tag { background: #0dac67; color: #fff; font-size: 12px; padding: 2px 6px; border-radius: 4px; margin-left: 8px; }
+        .btn-add { display: block; text-align: center; padding: 15px; border: 2px dashed #0dac67; border-radius: 12px; color: #0dac67; text-decoration: none; font-weight: bold; margin-top: 20px; transition: background 0.2s; }
+        .btn-add:hover { background: #e8f7ef; }
+        .btn-disabled { border-color: #ccc; color: #999; cursor: not-allowed; }
+        .btn-disabled:hover { background: transparent; }
+        .hint { font-size: 13px; color: #666; margin-bottom: 10px; text-align: center; }
+        .error { background: #ffebee; color: #c62828; padding: 10px; border-radius: 8px; margin-bottom: 15px; text-align: center; }
+        @media (max-width: 768px) { .info-grid { grid-template-columns: 1fr; } .header { flex-direction: column; gap: 10px; } }
+    </style>
+</head>
+<body>
+    <div class="container">
+        {% if error %}<div class="error">{{ error }}</div>{% endif %}
+        
+        <div class="header">
+            <div>
+                <h1>{{ team.name }}</h1>
+                <p style="margin: 5px 0 0 0; font-size: 14px; color: #666;">队长：{{ team.captain_name }}</p>
+            </div>
+            <div>
+                {% if team.status == 'approved' %}
+                    <span class="status-badge status-approved">✅ 审核已通过</span>
+                {% else %}
+                    <span class="status-badge status-pending">⏳ 审核中</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <div class="slogan-box">
+            <div class="slogan-text">“{{ team.slogan }}”</div>
+            <a href="#" onclick="document.getElementById('editSloganForm').style.display='block'; return false;" class="btn-edit">修改口号</a>
+        </div>
+        
+        <form id="editSloganForm" action="{{ url_for('edit_slogan', team_name=team.name) }}" method="POST" style="display: none; margin-bottom: 20px;">
+            <input type="text" name="slogan" value="{{ team.slogan }}" required style="padding: 8px; width: 70%; border: 1px solid #ccc; border-radius: 4px;">
+            <button type="submit" style="padding: 8px 12px; background: #0dac67; color: #fff; border: none; border-radius: 4px; cursor: pointer;">保存</button>
+        </form>
+
+        <div class="info-grid">
+            <div class="info-item"><strong>当前人数</strong>{{ total }} / 6 人</div>
+            <div class="info-item"><strong>男女比例</strong>{{ males }} 男 {{ females }} 女 (需至少2男2女)</div>
+            <div class="info-item"><strong>队长联系方式</strong>{{ team.captain_phone }}</div>
+            <div class="info-item"><strong>队长编辑</strong><a href="{{ url_for('edit_captain', team_name=team.name) }}" style="color: #0dac67;">修改队长信息 →</a></div>
+        </div>
+
+        <div class="member-list">
+            <h3 style="font-size: 16px; border-bottom: 1px solid #eee; padding-bottom: 8px;">已加入的队员</h3>
+            {% for m in members %}
+            <div class="member-card">
+                <div>
+                    <strong>{{ m.name }}</strong> ({{ m.gender }}) 
+                    {% if m.is_captain %}<span class="captain-tag">队长</span>{% endif %}
+                </div>
+                <div style="font-size: 13px; color: #888;">{{ m.phone }}</div>
+            </div>
+            {% endfor %}
+        </div>
+
+        {% if total < 6 %}
+            <a href="{{ url_for('add_member', team_name=team.name) }}" class="btn-add">➕ 添加新队员</a>
+            <p class="hint">队伍最多 6 人，需满足 2男2女 方可完成最终审核。</p>
+        {% else %}
+            <div class="btn-add btn-disabled">队伍人数已满 (6人)</div>
+        {% endif %}
+    </div>
+</body>
+</html>
