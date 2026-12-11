@@ -27,34 +27,74 @@
         
         {% if error %}<div class="error">{{ error }}</div>{% endif %}
         
+        <!-- 在表单中使用 form_data 回显数据 -->
         <form method="POST">
             <div class="grid-2">
-                <div class="form-group"><label>姓名 *</label><input type="text" name="name" required></div>
+                <div class="form-group"><label>姓名 *</label>
+                    <input type="text" name="name" required value="{{ form_data.get('name', '') if form_data else '' }}">
+                </div>
                 <div class="form-group"><label>性别 *</label>
-                    <select name="gender" required><option value="">请选择</option><option value="男">男</option><option value="女">女</option></select>
+                    <select name="gender" required>
+                        <option value="">请选择</option>
+                        <option value="男" {% if form_data and form_data.get('gender') == '男' %}selected{% endif %}>男</option>
+                        <option value="女" {% if form_data and form_data.get('gender') == '女' %}selected{% endif %}>女</option>
+                    </select>
                 </div>
                 <div class="form-group"><label>手机号 *</label>
                     <div style="display: flex; gap: 8px;">
-                        <select name="country_code" style="width: 80px;"><option value="+86">+86</option><option value="+852">+852</option></select>
-                        <input type="tel" name="phone" required>
+                        <select name="country_code" style="width: 80px;">
+                            <option value="+86" {% if not form_data or form_data.get('country_code') == '+86' %}selected{% endif %}>+86</option>
+                            <option value="+852" {% if form_data and form_data.get('country_code') == '+852' %}selected{% endif %}>+852</option>
+                        </select>
+                        <input type="tel" name="phone" required value="{{ form_data.get('phone', '') if form_data else '' }}">
                     </div>
                 </div>
-                <div class="form-group"><label>小红书昵称 (选填)</label><input type="text" name="xiaohongshu"></div>
+                <div class="form-group"><label>小红书昵称 (选填)</label>
+                    <input type="text" name="xiaohongshu" value="{{ form_data.get('xiaohongshu', '') if form_data else '' }}">
+                </div>
                 <div class="form-group"><label>攀岩频率 *</label>
-                    <select name="climbing_freq" required><option value="">请选择</option><option value="每周1次以下">每周1次以下</option><option value="每周1-2次">每周1-2次</option><option value="每周3-4次">每周3-4次</option><option value="每周5次以上">每周5次以上</option></select>
+                    <select name="climbing_freq" required>
+                        <option value="">请选择</option>
+                        {% set freqs = ['每周1次以下', '每周1-2次', '每周3-4次', '每周5次以上'] %}
+                        {% for f in freqs %}
+                        <option value="{{ f }}" {% if form_data and form_data.get('climbing_freq') == f %}selected{% endif %}>{{ f }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 <div class="form-group"><label>攀岩年限 *</label>
-                    <select name="climbing_years" required><option value="">请选择</option><option value="不到半年">不到半年</option><option value="半年到1年">半年到1年</option><option value="1-2年">1-2年</option><option value="2-3年">2-3年</option><option value="3-5年">3-5年</option><option value="5年以上">5年以上</option></select>
+                    <select name="climbing_years" required>
+                        <option value="">请选择</option>
+                        {% set years = ['不到半年', '半年到1年', '1-2年', '2-3年', '3-5年', '5年以上'] %}
+                        {% for y in years %}
+                        <option value="{{ y }}" {% if form_data and form_data.get('climbing_years') == y %}selected{% endif %}>{{ y }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 <div class="form-group"><label>来阿叻攀岩馆交通耗时 *</label>
-                    <select name="commute_time" required><option value="">请选择</option><option value="30分钟内">30分钟内</option><option value="30-60分钟">30-60分钟</option><option value="1-1.5小时">1-1.5小时</option><option value="1.5小时以上">1.5小时以上</option></select>
+                    <select name="commute_time" required>
+                        <option value="">请选择</option>
+                        {% set commutes = ['30分钟内', '30-60分钟', '1-1.5小时', '1.5小时以上'] %}
+                        {% for c in commutes %}
+                        <option value="{{ c }}" {% if form_data and form_data.get('commute_time') == c %}selected{% endif %}>{{ c }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 <div class="form-group"><label>主要攀岩时段 *</label>
-                    <select name="visit_days" required><option value="">请选择</option><option value="工作日为主">工作日为主</option><option value="周末为主">周末为主</option><option value="工作日和周末都有">工作日和周末都有</option><option value="不固定">不固定</option></select>
+                    <select name="visit_days" required>
+                        <option value="">请选择</option>
+                        {% set days = ['工作日为主', '周末为主', '工作日和周末都有', '不固定'] %}
+                        {% for d in days %}
+                        <option value="{{ d }}" {% if form_data and form_data.get('visit_days') == d %}selected{% endif %}>{{ d }}</option>
+                        {% endfor %}
+                    </select>
                 </div>
                 
-                <div class="form-group"><label>紧急联系人姓名 (选填)</label><input type="text" name="emergency_name" placeholder="例如：李四"></div>
-                <div class="form-group"><label>紧急联系人电话 (选填)</label><input type="tel" name="emergency_phone" placeholder="例如：13900139000"></div>
+                <div class="form-group"><label>紧急联系人姓名 (选填)</label>
+                    <input type="text" name="emergency_name" value="{{ form_data.get('emergency_name', '') if form_data else '' }}">
+                </div>
+                <div class="form-group"><label>紧急联系人电话 (选填)</label>
+                    <input type="tel" name="emergency_phone" value="{{ form_data.get('emergency_phone', '') if form_data else '' }}">
+                </div>
             </div>
             
             <button type="submit" class="btn">确认加入团队</button>

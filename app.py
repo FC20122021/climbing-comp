@@ -43,7 +43,6 @@ class Team(db.Model):
     slogan = db.Column(db.String(100), nullable=False)
     captain_name = db.Column(db.String(50), nullable=False)
     captain_phone = db.Column(db.String(20), nullable=False)
-    # 状态：draft (草稿), pending (待审核), approved (已通过)
     status = db.Column(db.String(20), default='draft') 
     created_at = db.Column(db.DateTime, default=datetime.now)
     members = db.relationship('Athlete', backref='team', lazy=True)
@@ -160,7 +159,6 @@ def update_competition_status_if_needed():
     return state
 
 def check_team_validity(team):
-    """检查团队是否符合 4-6 人，且至少 2 男 2 女"""
     members = Athlete.query.filter_by(team_id=team.id).all()
     total = len(members)
     males = sum(1 for m in members if m.gender == '男')
@@ -172,7 +170,6 @@ def check_team_validity(team):
         return False, f"当前 {total} 人，超过了 6 人上限。"
     if males < 2 or females < 2:
         return False, f"当前 {males} 男 {females} 女，至少需要 2 男 2 女。"
-    
     return True, "满足提交条件"
 
 def get_athlete_final_scores(athlete_id):
@@ -237,7 +234,6 @@ def index():
 
 @app.route('/athletes')
 def athletes_list():
-    # 公开名单只展示 pending 和 approved 的队伍
     teams = Team.query.filter(Team.status.in_(['pending', 'approved'])).order_by(Team.created_at.desc()).all()
     if session.get('lang') == 'en': return render_template('public/athletes_en.html', teams=teams)
     return render_template('public/athletes.html', teams=teams)
@@ -278,11 +274,12 @@ def signup_create():
         emergency_name = request.form.get('emergency_name', '').strip()
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
+        # 如果缺少必填项，带着已有的数据重新渲染
         if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency_name, emergency_phone]):
-            return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）')
+            return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）', form_data=request.form)
 
         if Team.query.filter_by(name=team_name).first():
-            return render_template('public/signup_create.html', error='该团队名称已被占用，请换一个')
+            return render_template('public/signup_create.html', error='该团队名称已被占用，请换一个', form_data=request.form)
 
         full_captain_phone = f'{country_code}{captain_phone}'
 
@@ -292,7 +289,7 @@ def signup_create():
                 slogan=team_slogan,
                 captain_name=captain_name,
                 captain_phone=full_captain_phone,
-                status='draft' # 默认为草稿状态
+                status='draft'
             )
             db.session.add(new_team)
             db.session.flush()
@@ -309,7 +306,7 @@ def signup_create():
             return redirect(url_for('team_dashboard', team_name=team_name))
         except Exception as e:
             db.session.rollback()
-            return render_template('public/signup_create.html', error=f"建队失败：{str(e)}")
+            return render_template('public/signup_create.html', error=f"建队失败：{str(e)}", form_data=request.form)
 
     return render_template('public/signup_create.html')
 
@@ -331,10 +328,7 @@ def team_dashboard(team_name):
     females = sum(1 for m in members if m.gender == '女')
     total = len(members)
     
-    # 检查是否符合提交条件
     is_valid, validity_msg = check_team_validity(team)
-    
-    # 如果是刚刚提交成功跳回来的，显示弹窗
     submitted = request.args.get('submitted') == '1'
     
     return render_template('public/team_dashboard.html', 
@@ -414,12 +408,12 @@ def add_member(team_name):
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([name, phone, gender, freq, years, commute, days]):
-            return render_template('public/add_member.html', team=team, error='请填写所有必填项')
+            return render_template('public/add_member.html', team=team, error='请填写所有必填项', form_data=request.form)
 
         full_phone = f'{country_code}{phone}'
         
         if Athlete.query.filter_by(phone=full_phone).first():
-            return render_template('public/add_member.html', team=team, error='该手机号已被注册')
+            return render_template('public/add_member.html', team=team, error='该手机号已被注册，请检查是否填错', form_data=request.form)
 
         try:
             new_member = Athlete(
@@ -433,12 +427,11 @@ def add_member(team_name):
             return redirect(url_for('team_dashboard', team_name=team_name))
         except Exception as e:
             db.session.rollback()
-            return render_template('public/add_member.html', team=team, error=f'保存失败：{str(e)}')
+            return render_template('public/add_member.html', team=team, error=f'保存失败：{str(e)}', form_data=request.form)
             
     return render_template('public/add_member.html', team=team)
 
-# -------------------- 裁判登录与打分 (省略部分原样保留) --------------------
-# 为了保证代码完整，保留裁判和后台逻辑，请确保你复制了以下代码
+# -------------------- 裁判登录与打分 --------------------
 @app.route('/judge/login', methods=['GET'])
 def judge_login():
     if session.get('lang') == 'en': return render_template('auth/judge_login_en.html', error=None)
@@ -543,7 +536,6 @@ def admin_routes_post():
 @app.route('/admin/signups')
 @admin_required
 def admin_signups():
-    # 后台只展示提交上来的（pending）和已通过的（approved）
     teams = Team.query.filter(Team.status.in_(['pending', 'approved'])).order_by(Team.created_at.desc()).all()
     return render_template('admin/admin_signups.html', teams=teams)
 
