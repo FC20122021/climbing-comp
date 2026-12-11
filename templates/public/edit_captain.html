@@ -45,7 +45,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="form-group"><label>交通耗时</label>
+                <div class="form-group"><label>来阿叻攀岩馆交通耗时</label>
                     <select name="commute_time">
                         {% for opt in ['30分钟内', '30-60分钟', '1-1.5小时', '1.5小时以上'] %}
                         <option value="{{ opt }}" {% if captain.commute_time == opt %}selected{% endif %}>{{ opt }}</option>
@@ -59,7 +59,9 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="form-group full-row"><label>紧急联系人信息</label><input type="text" name="emergency_contact" value="{{ captain.emergency_contact or '' }}"></div>
+                
+                <div class="form-group"><label>紧急联系人姓名</label><input type="text" name="emergency_name" value="{{ captain.emergency_name or '' }}"></div>
+                <div class="form-group"><label>紧急联系人电话</label><input type="tel" name="emergency_phone" value="{{ captain.emergency_phone or '' }}"></div>
             </div>
             <button type="submit" class="btn">保存修改</button>
         </form>

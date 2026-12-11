@@ -12,7 +12,7 @@ from sqlalchemy import text, inspect
 app = Flask(__name__)
 
 # ==========================================
-# 数据库配置（强制使用 psycopg2 驱动）
+# 数据库配置
 # ==========================================
 database_url = os.environ.get('DATABASE_URL')
 if database_url:
@@ -63,7 +63,10 @@ class Athlete(db.Model):
     climbing_years = db.Column(db.String(20), nullable=False)
     commute_time = db.Column(db.String(20), nullable=False)
     visit_days = db.Column(db.String(20), nullable=False)
-    emergency_contact = db.Column(db.String(100)) 
+    
+    # 拆分紧急联系人
+    emergency_name = db.Column(db.String(50)) 
+    emergency_phone = db.Column(db.String(20))
     
     created_at = db.Column(db.DateTime, default=datetime.now)
 
@@ -98,65 +101,36 @@ class CompetitionState(db.Model):
     end_time = db.Column(db.DateTime, nullable=True)
     buffer_end_time = db.Column(db.DateTime, nullable=True)
 
-# -------------------- 启动初始化：自动比对并补齐缺失字段 --------------------
+# -------------------- 启动初始化：自动补齐缺失列 --------------------
 def auto_sync_schema():
-    """自动检查并补齐模型与数据库之间的缺失列（含外键关联）"""
+    """自动检查并补齐模型与数据库之间的缺失列"""
     with app.app_context():
         try:
             db.create_all()
             inspector = inspect(db.engine)
-            
-            # 定义需要检查的表及对应模型
-            tables_to_check = {
-                'team': Team,
-                'athlete': Athlete
-            }
-            
+            tables_to_check = {'team': Team, 'athlete': Athlete}
+
             for table_name, model in tables_to_check.items():
                 if not inspector.has_table(table_name):
                     continue
-                    
                 existing_cols = {c['name'] for c in inspector.get_columns(table_name)}
-                
+
                 for column in model.__table__.columns:
-                    col_name = column.name
-                    if col_name in existing_cols:
+                    if column.name in existing_cols:
                         continue
-                        
-                    # 构建 ALTER TABLE 语句
+
                     col_type = column.type.compile(dialect=db.engine.dialect)
-                    nullable = "" if column.nullable else " NOT NULL"
-                    default = ""
-                    if column.default and column.default.arg is not None and not callable(column.default.arg):
-                        default_val = column.default.arg
-                        if isinstance(default_val, str):
-                            default = f" DEFAULT '{default_val}'"
-                        else:
-                            default = f" DEFAULT {default_val}"
+                    parts = [f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column.name} {col_type}"]
                     
-                    # 处理外键约束（如果该列有外键，且目标表存在）
-                    fk_clause = ""
-                    for fk in column.foreign_keys:
-                        ref_table = fk.column.table.name
-                        ref_col = fk.column.name
-                        if inspector.has_table(ref_table):
-                            fk_clause = f" REFERENCES {ref_table}({ref_col})"
-                        break
-                    
-                    if col_name == 'team_id':
-                        sql = f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} INTEGER{fk_clause}"
-                    else:
-                        sql = f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {col_name} {col_type}{nullable}{default}{fk_clause}"
-                    
+                    sql = " ".join(parts)
                     try:
                         db.session.execute(text(sql))
                         db.session.commit()
-                        print(f"[auto_sync] Added column {table_name}.{col_name}")
+                        print(f"[auto_sync] ✅ 已添加列 {table_name}.{column.name}")
                     except Exception as e:
                         db.session.rollback()
-                        print(f"[auto_sync] Failed to add {table_name}.{col_name}: {e}")
-            
-            # 初始化基础数据
+                        print(f"[auto_sync] ❌ 添加 {table_name}.{column.name} 失败：{e}")
+
             if Judge.query.count() == 0:
                 db.session.add(Judge(username='admin', password='admin123', role='admin'))
                 db.session.commit()
@@ -166,12 +140,10 @@ def auto_sync_schema():
             if CompetitionState.query.count() == 0:
                 db.session.add(CompetitionState(status='not_started'))
                 db.session.commit()
-                
         except Exception as e:
             print(f'[init_db] {e}')
             db.session.rollback()
 
-# 执行自动同步
 auto_sync_schema()
 
 # -------------------- 辅助函数 --------------------
@@ -289,9 +261,12 @@ def signup_create():
         years = request.form.get('climbing_years', '').strip()
         commute = request.form.get('commute_time', '').strip()
         days = request.form.get('visit_days', '').strip()
-        emergency = request.form.get('emergency_contact', '').strip()
+        
+        # 拆分后的紧急联系人
+        emergency_name = request.form.get('emergency_name', '').strip()
+        emergency_phone = request.form.get('emergency_phone', '').strip()
 
-        if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency]):
+        if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency_name, emergency_phone]):
             return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）')
 
         if Team.query.filter_by(name=team_name).first():
@@ -313,16 +288,15 @@ def signup_create():
                 name=captain_name, phone=full_captain_phone, gender=captain_gender,
                 team_id=new_team.id, is_captain=True,
                 xiaohongshu=xhs, climbing_freq=freq, climbing_years=years,
-                commute_time=commute, visit_days=days, emergency_contact=emergency
+                commute_time=commute, visit_days=days, 
+                emergency_name=emergency_name, emergency_phone=emergency_phone
             )
             db.session.add(new_captain)
             db.session.commit()
             return redirect(url_for('team_dashboard', team_name=team_name))
         except Exception as e:
             db.session.rollback()
-            error_msg = f"建队失败：{str(e)}"
-            print(error_msg)
-            return render_template('public/signup_create.html', error=error_msg)
+            return render_template('public/signup_create.html', error=f"建队失败：{str(e)}")
 
     return render_template('public/signup_create.html')
 
@@ -365,7 +339,8 @@ def edit_captain(team_name):
         captain.climbing_years = request.form.get('climbing_years', '').strip()
         captain.commute_time = request.form.get('commute_time', '').strip()
         captain.visit_days = request.form.get('visit_days', '').strip()
-        captain.emergency_contact = request.form.get('emergency_contact', '').strip()
+        captain.emergency_name = request.form.get('emergency_name', '').strip()
+        captain.emergency_phone = request.form.get('emergency_phone', '').strip()
         db.session.commit()
         return redirect(url_for('team_dashboard', team_name=team_name))
     return render_template('public/edit_captain.html', team=team, captain=captain)
@@ -388,7 +363,9 @@ def add_member(team_name):
         years = request.form.get('climbing_years', '').strip()
         commute = request.form.get('commute_time', '').strip()
         days = request.form.get('visit_days', '').strip()
-        emergency = request.form.get('emergency_contact', '').strip()
+        
+        emergency_name = request.form.get('emergency_name', '').strip()
+        emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([name, phone, gender, freq, years, commute, days]):
             return render_template('public/add_member.html', team=team, error='请填写所有必填项')
@@ -402,7 +379,8 @@ def add_member(team_name):
             new_member = Athlete(
                 name=name, phone=full_phone, gender=gender, team_id=team.id,
                 is_captain=False, xiaohongshu=xhs, climbing_freq=freq,
-                climbing_years=years, commute_time=commute, visit_days=days, emergency_contact=emergency
+                climbing_years=years, commute_time=commute, visit_days=days, 
+                emergency_name=emergency_name, emergency_phone=emergency_phone
             )
             db.session.add(new_member)
             db.session.commit()
@@ -412,11 +390,6 @@ def add_member(team_name):
             return render_template('public/add_member.html', team=team, error=f'保存失败：{str(e)}')
             
     return render_template('public/add_member.html', team=team)
-
-# -------------------- 报名成功海报页 --------------------
-@app.route('/poster')
-def poster():
-    return render_template('public/poster.html')
 
 # -------------------- 裁判登录与打分 --------------------
 @app.route('/judge/login', methods=['GET'])
@@ -539,13 +512,13 @@ def admin_approve_team(team_id):
 def export_signups():
     athletes = Athlete.query.order_by(Athlete.created_at.desc()).all()
     wb = Workbook(); ws = wb.active; ws.title = "报名记录"
-    ws.append(['编号', '姓名', '性别', '手机号', '小红书', '攀岩频率', '攀岩年限', '交通耗时', '主要时段', '紧急联系人', '所属团队', '是否为队长', '审核状态', '报名时间'])
+    ws.append(['编号', '姓名', '性别', '手机号', '小红书', '攀岩频率', '攀岩年限', '来馆交通耗时', '主要时段', '紧急联系人姓名', '紧急联系人电话', '所属团队', '是否为队长', '审核状态', '报名时间'])
     for athlete in athletes:
         team_status = '审核中' if (athlete.team and athlete.team.status == 'pending') else ('已通过' if athlete.team else '个人')
         ws.append([
             athlete.number or '', athlete.name, athlete.gender or '', athlete.phone, athlete.xiaohongshu or '',
             athlete.climbing_freq or '', athlete.climbing_years or '', athlete.commute_time or '', athlete.visit_days or '',
-            athlete.emergency_contact or '', athlete.team.name if athlete.team else '个人', '是' if athlete.is_captain else '否', team_status, 
+            athlete.emergency_name or '', athlete.emergency_phone or '', athlete.team.name if athlete.team else '个人', '是' if athlete.is_captain else '否', team_status, 
             athlete.created_at.strftime('%Y-%m-%d %H:%M:%S') if athlete.created_at else ''
         ])
     output = BytesIO(); wb.save(output); output.seek(0)
