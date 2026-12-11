@@ -11,10 +11,17 @@ from sqlalchemy import text
 
 app = Flask(__name__)
 
+# ==========================================
+# 数据库配置（修复了 Render 部署报错的核心部分）
+# ==========================================
 database_url = os.environ.get('DATABASE_URL')
 if database_url:
+    # 核心修复：强制使用 psycopg2 驱动，避免新版 SQLAlchemy 自动寻找 psycopg3
     if database_url.startswith('postgres://'):
-        database_url = database_url.replace('postgres://', 'postgresql://', 1)
+        database_url = database_url.replace('postgres://', 'postgresql+psycopg2://', 1)
+    elif database_url.startswith('postgresql://'):
+        database_url = database_url.replace('postgresql://', 'postgresql+psycopg2://', 1)
+        
     if 'sslmode' not in database_url:
         separator = '&' if '?' in database_url else '?'
         database_url = database_url + separator + 'sslmode=require'
@@ -55,7 +62,7 @@ class Athlete(db.Model):
     climbing_years = db.Column(db.String(20), nullable=False)
     commute_time = db.Column(db.String(20), nullable=False)
     visit_days = db.Column(db.String(20), nullable=False)
-    emergency_contact = db.Column(db.String(100)) # 队长必填，队员选填
+    emergency_contact = db.Column(db.String(100)) 
     
     created_at = db.Column(db.DateTime, default=datetime.now)
 
@@ -94,6 +101,7 @@ class CompetitionState(db.Model):
 with app.app_context():
     try:
         db.create_all()
+        # 自动修复旧表结构（补充新增字段）
         try:
             db.session.execute(text('ALTER TABLE team ADD COLUMN slogan VARCHAR(100)'))
             db.session.execute(text('ALTER TABLE athlete ADD COLUMN xiaohongshu VARCHAR(50)'))
