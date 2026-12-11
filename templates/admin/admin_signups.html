@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>团队报名管理</title>
     <style>
         * { margin:0; padding:0; box-sizing:border-box; }
@@ -58,7 +58,7 @@
 <body>
     {% include '_nav.html' %}
     <div class="container">
-        <h1>📋 团队报名管理</h1>
+        <h1>📋 团队报名管理（待审核与已通过）</h1>
         <div class="toolbar">
             <a href="{{ url_for('export_signups') }}" class="btn-export">⬇ 导出全员 Excel</a>
         </div>
@@ -95,7 +95,7 @@
                             {% if team.status == 'approved' %}
                                 <span class="badge badge-approved">✅ 已通过</span>
                             {% else %}
-                                <span class="badge badge-pending">⏳ 审核中</span>
+                                <span class="badge badge-pending">⏳ 待审核</span>
                             {% endif %}
                         </td>
                         <td>

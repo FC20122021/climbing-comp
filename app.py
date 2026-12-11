@@ -43,7 +43,8 @@ class Team(db.Model):
     slogan = db.Column(db.String(100), nullable=False)
     captain_name = db.Column(db.String(50), nullable=False)
     captain_phone = db.Column(db.String(20), nullable=False)
-    status = db.Column(db.String(20), default='pending')
+    # 状态：draft (草稿), pending (待审核), approved (已通过)
+    status = db.Column(db.String(20), default='draft') 
     created_at = db.Column(db.DateTime, default=datetime.now)
     members = db.relationship('Athlete', backref='team', lazy=True)
 
@@ -64,7 +65,6 @@ class Athlete(db.Model):
     commute_time = db.Column(db.String(20), nullable=False)
     visit_days = db.Column(db.String(20), nullable=False)
     
-    # 拆分紧急联系人
     emergency_name = db.Column(db.String(50)) 
     emergency_phone = db.Column(db.String(20))
     
@@ -103,7 +103,6 @@ class CompetitionState(db.Model):
 
 # -------------------- 启动初始化：自动补齐缺失列 --------------------
 def auto_sync_schema():
-    """自动检查并补齐模型与数据库之间的缺失列"""
     with app.app_context():
         try:
             db.create_all()
@@ -121,15 +120,12 @@ def auto_sync_schema():
 
                     col_type = column.type.compile(dialect=db.engine.dialect)
                     parts = [f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column.name} {col_type}"]
-                    
                     sql = " ".join(parts)
                     try:
                         db.session.execute(text(sql))
                         db.session.commit()
-                        print(f"[auto_sync] ✅ 已添加列 {table_name}.{column.name}")
                     except Exception as e:
                         db.session.rollback()
-                        print(f"[auto_sync] ❌ 添加 {table_name}.{column.name} 失败：{e}")
 
             if Judge.query.count() == 0:
                 db.session.add(Judge(username='admin', password='admin123', role='admin'))
@@ -162,6 +158,22 @@ def update_competition_status_if_needed():
         state.status = 'ended'
         db.session.commit()
     return state
+
+def check_team_validity(team):
+    """检查团队是否符合 4-6 人，且至少 2 男 2 女"""
+    members = Athlete.query.filter_by(team_id=team.id).all()
+    total = len(members)
+    males = sum(1 for m in members if m.gender == '男')
+    females = sum(1 for m in members if m.gender == '女')
+    
+    if total < 4:
+        return False, f"当前 {total} 人，还差 {4-total} 人才能达到最低 4 人要求。"
+    if total > 6:
+        return False, f"当前 {total} 人，超过了 6 人上限。"
+    if males < 2 or females < 2:
+        return False, f"当前 {males} 男 {females} 女，至少需要 2 男 2 女。"
+    
+    return True, "满足提交条件"
 
 def get_athlete_final_scores(athlete_id):
     logs = ScoreLog.query.filter_by(athlete_id=athlete_id, status='valid').order_by(ScoreLog.created_at.asc()).all()
@@ -225,7 +237,8 @@ def index():
 
 @app.route('/athletes')
 def athletes_list():
-    teams = Team.query.order_by(Team.created_at.desc()).all()
+    # 公开名单只展示 pending 和 approved 的队伍
+    teams = Team.query.filter(Team.status.in_(['pending', 'approved'])).order_by(Team.created_at.desc()).all()
     if session.get('lang') == 'en': return render_template('public/athletes_en.html', teams=teams)
     return render_template('public/athletes.html', teams=teams)
 
@@ -262,7 +275,6 @@ def signup_create():
         commute = request.form.get('commute_time', '').strip()
         days = request.form.get('visit_days', '').strip()
         
-        # 拆分后的紧急联系人
         emergency_name = request.form.get('emergency_name', '').strip()
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
@@ -279,7 +291,8 @@ def signup_create():
                 name=team_name,
                 slogan=team_slogan,
                 captain_name=captain_name,
-                captain_phone=full_captain_phone
+                captain_phone=full_captain_phone,
+                status='draft' # 默认为草稿状态
             )
             db.session.add(new_team)
             db.session.flush()
@@ -317,11 +330,38 @@ def team_dashboard(team_name):
     males = sum(1 for m in members if m.gender == '男')
     females = sum(1 for m in members if m.gender == '女')
     total = len(members)
-    return render_template('public/team_dashboard.html', team=team, members=members, males=males, females=females, total=total)
+    
+    # 检查是否符合提交条件
+    is_valid, validity_msg = check_team_validity(team)
+    
+    # 如果是刚刚提交成功跳回来的，显示弹窗
+    submitted = request.args.get('submitted') == '1'
+    
+    return render_template('public/team_dashboard.html', 
+                           team=team, members=members, males=males, females=females, total=total,
+                           is_valid=is_valid, validity_msg=validity_msg, submitted=submitted)
+
+@app.route('/team/<team_name>/submit', methods=['POST'])
+def submit_team(team_name):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status != 'draft':
+        return redirect(url_for('team_dashboard', team_name=team_name))
+    
+    is_valid, error_msg = check_team_validity(team)
+    if not is_valid:
+        return render_template('public/team_dashboard.html', team=team, members=team.members, error=f'无法提交：{error_msg}')
+        
+    team.status = 'pending'
+    db.session.commit()
+    
+    return redirect(url_for('team_dashboard', team_name=team_name, submitted='1'))
 
 @app.route('/team/<team_name>/edit_slogan', methods=['POST'])
 def edit_slogan(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status != 'draft':
+        return render_template('public/team_dashboard.html', team=team, members=team.members, error='队伍已提交，无法修改口号')
+        
     new_slogan = request.form.get('slogan', '').strip()
     if new_slogan:
         team.slogan = new_slogan
@@ -331,6 +371,9 @@ def edit_slogan(team_name):
 @app.route('/team/<team_name>/edit_captain', methods=['GET', 'POST'])
 def edit_captain(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status != 'draft':
+        return render_template('public/team_dashboard.html', team=team, members=team.members, error='队伍已提交，无法修改信息')
+        
     captain = Athlete.query.filter_by(team_id=team.id, is_captain=True).first()
     
     if request.method == 'POST':
@@ -348,8 +391,11 @@ def edit_captain(team_name):
 @app.route('/team/<team_name>/add_member', methods=['GET', 'POST'])
 def add_member(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    members = Athlete.query.filter_by(team_id=team.id).all()
     
+    if team.status != 'draft':
+        return render_template('public/team_dashboard.html', team=team, members=team.members, error='队伍已提交，无法添加新队员')
+        
+    members = Athlete.query.filter_by(team_id=team.id).all()
     if len(members) >= 6:
         return render_template('public/team_dashboard.html', team=team, members=members, error='队伍人数已满6人')
         
@@ -391,7 +437,8 @@ def add_member(team_name):
             
     return render_template('public/add_member.html', team=team)
 
-# -------------------- 裁判登录与打分 --------------------
+# -------------------- 裁判登录与打分 (省略部分原样保留) --------------------
+# 为了保证代码完整，保留裁判和后台逻辑，请确保你复制了以下代码
 @app.route('/judge/login', methods=['GET'])
 def judge_login():
     if session.get('lang') == 'en': return render_template('auth/judge_login_en.html', error=None)
@@ -496,7 +543,8 @@ def admin_routes_post():
 @app.route('/admin/signups')
 @admin_required
 def admin_signups():
-    teams = Team.query.order_by(Team.created_at.desc()).all()
+    # 后台只展示提交上来的（pending）和已通过的（approved）
+    teams = Team.query.filter(Team.status.in_(['pending', 'approved'])).order_by(Team.created_at.desc()).all()
     return render_template('admin/admin_signups.html', teams=teams)
 
 @app.route('/admin/approve_team/<int:team_id>', methods=['POST'])
@@ -514,7 +562,12 @@ def export_signups():
     wb = Workbook(); ws = wb.active; ws.title = "报名记录"
     ws.append(['编号', '姓名', '性别', '手机号', '小红书', '攀岩频率', '攀岩年限', '来馆交通耗时', '主要时段', '紧急联系人姓名', '紧急联系人电话', '所属团队', '是否为队长', '审核状态', '报名时间'])
     for athlete in athletes:
-        team_status = '审核中' if (athlete.team and athlete.team.status == 'pending') else ('已通过' if athlete.team else '个人')
+        if athlete.team:
+            status_map = {'draft': '草稿', 'pending': '审核中', 'approved': '已通过'}
+            team_status = status_map.get(athlete.team.status, '未知')
+        else:
+            team_status = '个人'
+            
         ws.append([
             athlete.number or '', athlete.name, athlete.gender or '', athlete.phone, athlete.xiaohongshu or '',
             athlete.climbing_freq or '', athlete.climbing_years or '', athlete.commute_time or '', athlete.visit_days or '',
