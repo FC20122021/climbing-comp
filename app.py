@@ -313,9 +313,14 @@ def team_dashboard(team_name):
     submitted = request.args.get('submitted') == '1'
     msg = request.args.get('msg', '')
     error = request.args.get('error', '')
+
+    # 只有草稿状态才允许进入编辑模式
+    edit_mode = (request.args.get('edit') == '1') and (team.status == 'draft')
+
     return render_template('public/team_dashboard.html',
                            team=team, members=members, males=males, females=females, total=total,
-                           is_valid=is_valid, validity_msg=validity_msg, submitted=submitted, msg=msg, error=error)
+                           is_valid=is_valid, validity_msg=validity_msg,
+                           submitted=submitted, msg=msg, error=error, edit_mode=edit_mode)
 
 @app.route('/team/<team_name>/submit', methods=['POST'])
 def submit_team(team_name):
@@ -331,34 +336,42 @@ def submit_team(team_name):
 
 @app.route('/team/<team_name>/withdraw', methods=['POST'])
 def withdraw_team(team_name):
+    """保留的兼容路由，前端不再使用"""
     team = Team.query.filter_by(name=team_name).first_or_404()
     if team.status == 'pending':
         team.status = 'draft'
         db.session.commit()
-        return redirect(url_for('team_dashboard', team_name=team_name, msg='已撤回提交，现在可以自由修改，修改完成后请重新提交审核。'))
+        return redirect(url_for('team_dashboard', team_name=team_name, msg='已撤回提交。'))
     return redirect(url_for('team_dashboard', team_name=team_name))
 
-# -------------------- 修改操作（已通过禁止修改，审核中修改自动撤回草稿） --------------------
+@app.route('/team/<team_name>/withdraw_and_edit', methods=['POST'])
+def withdraw_and_edit(team_name):
+    """用户确认撤回后，状态变为草稿并进入编辑模式"""
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status in ['pending', 'approved']:
+        team.status = 'draft'
+        db.session.commit()
+        return redirect(url_for('team_dashboard', team_name=team_name, edit='1',
+                                msg='已撤回报名并进入编辑模式。修改完成后请点击“完成编辑”，然后重新提交审核。'))
+    return redirect(url_for('team_dashboard', team_name=team_name, edit='1'))
+
+# -------------------- 修改操作：只有草稿状态可执行，操作后保持在编辑模式 --------------------
 @app.route('/team/<team_name>/edit_slogan', methods=['POST'])
 def edit_slogan(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status == 'approved':
-        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法修改。'))
+    if team.status != 'draft':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='请先点击“编辑队伍信息”并确认撤回后再修改。'))
     new_slogan = request.form.get('slogan', '').strip()
     if new_slogan:
         team.slogan = new_slogan
-        if team.status == 'pending':
-            team.status = 'draft'
-            db.session.commit()
-            return redirect(url_for('team_dashboard', team_name=team_name, msg='口号已修改，队伍已自动撤回为草稿状态，请重新提交审核。'))
         db.session.commit()
-    return redirect(url_for('team_dashboard', team_name=team_name))
+    return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='口号已修改。'))
 
 @app.route('/team/<team_name>/edit_captain', methods=['GET', 'POST'])
 def edit_captain(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status == 'approved':
-        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法修改。'))
+    if team.status != 'draft':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='请先点击“编辑队伍信息”并确认撤回后再修改。'))
     captain = Athlete.query.filter_by(team_id=team.id, is_captain=True).first()
     if request.method == 'POST':
         captain.xiaohongshu = request.form.get('xiaohongshu', '').strip()
@@ -368,22 +381,18 @@ def edit_captain(team_name):
         captain.visit_days = request.form.get('visit_days', '').strip()
         captain.emergency_name = request.form.get('emergency_name', '').strip()
         captain.emergency_phone = request.form.get('emergency_phone', '').strip()
-        if team.status == 'pending':
-            team.status = 'draft'
-            db.session.commit()
-            return redirect(url_for('team_dashboard', team_name=team_name, msg='队长信息已修改，队伍已自动撤回为草稿状态，请重新提交审核。'))
         db.session.commit()
-        return redirect(url_for('team_dashboard', team_name=team_name))
+        return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='队长信息已修改。'))
     return render_template('public/edit_captain.html', team=team, captain=captain)
 
 @app.route('/team/<team_name>/add_member', methods=['GET', 'POST'])
 def add_member(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status == 'approved':
-        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法添加新队员。'))
+    if team.status != 'draft':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='请先点击“编辑队伍信息”并确认撤回后再添加队员。'))
     members = Athlete.query.filter_by(team_id=team.id).all()
     if len(members) >= 6:
-        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍人数已满6人，无法继续添加。'))
+        return redirect(url_for('team_dashboard', team_name=team_name, edit='1', error='队伍人数已满6人。'))
 
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
@@ -412,13 +421,8 @@ def add_member(team_name):
                 emergency_name=emergency_name, emergency_phone=emergency_phone
             )
             db.session.add(new_member)
-            if team.status == 'pending':
-                team.status = 'draft'
-                msg = '新队员已添加，队伍已自动撤回为草稿状态，请重新提交审核。'
-            else:
-                msg = '新队员已添加。'
             db.session.commit()
-            return redirect(url_for('team_dashboard', team_name=team_name, msg=msg))
+            return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='新队员已添加。'))
         except Exception as e:
             db.session.rollback()
             return render_template('public/add_member.html', team=team, error=f'保存失败：{str(e)}', form_data=request.form)
@@ -427,8 +431,8 @@ def add_member(team_name):
 @app.route('/team/<team_name>/edit_member/<int:member_id>', methods=['GET', 'POST'])
 def edit_member(team_name, member_id):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status == 'approved':
-        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法修改队员。'))
+    if team.status != 'draft':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='请先点击“编辑队伍信息”并确认撤回后再修改队员。'))
     member = Athlete.query.get_or_404(member_id)
     if member.team_id != team.id:
         return redirect(url_for('team_dashboard', team_name=team_name))
@@ -467,13 +471,8 @@ def edit_member(team_name, member_id):
             if member.is_captain:
                 team.captain_name = name
                 team.captain_phone = full_phone
-            if team.status == 'pending':
-                team.status = 'draft'
-                msg = '队员信息已修改，队伍已自动撤回为草稿状态，请重新提交审核。'
-            else:
-                msg = '队员信息已更新。'
             db.session.commit()
-            return redirect(url_for('team_dashboard', team_name=team_name, msg=msg))
+            return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='队员信息已更新。'))
         except Exception as e:
             db.session.rollback()
             return render_template('public/edit_member.html', team=team, member=member, error=f'保存失败：{str(e)}', form_data=request.form)
@@ -482,25 +481,20 @@ def edit_member(team_name, member_id):
 @app.route('/team/<team_name>/delete_member/<int:member_id>', methods=['POST'])
 def delete_member(team_name, member_id):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status == 'approved':
-        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法删除队员。'))
+    if team.status != 'draft':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='请先点击“编辑队伍信息”并确认撤回后再删除队员。'))
     member = Athlete.query.get_or_404(member_id)
     if member.team_id != team.id:
         return redirect(url_for('team_dashboard', team_name=team_name))
     if member.is_captain:
-        return redirect(url_for('team_dashboard', team_name=team_name, error='不能删除队长。如需更改队长信息，请使用编辑功能。'))
+        return redirect(url_for('team_dashboard', team_name=team_name, edit='1', error='不能删除队长。'))
     try:
         db.session.delete(member)
-        if team.status == 'pending':
-            team.status = 'draft'
-            msg = '队员已删除，队伍已自动撤回为草稿状态，请修改完成后重新提交审核。'
-        else:
-            msg = '队员已删除。'
         db.session.commit()
-        return redirect(url_for('team_dashboard', team_name=team_name, msg=msg))
+        return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='队员已删除。'))
     except Exception as e:
         db.session.rollback()
-        return redirect(url_for('team_dashboard', team_name=team_name, error=f'删除失败：{str(e)}'))
+        return redirect(url_for('team_dashboard', team_name=team_name, edit='1', error=f'删除失败：{str(e)}'))
 
 # -------------------- 裁判登录与打分 --------------------
 @app.route('/judge/login', methods=['GET'])
