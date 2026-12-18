@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
 import os
+import json
+import uuid
 from datetime import datetime, timedelta
 from io import BytesIO
 from functools import wraps
 
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify, send_file
+import requests
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, send_file, Response
 from flask_sqlalchemy import SQLAlchemy
 from openpyxl import Workbook
 from sqlalchemy import text, inspect
@@ -43,8 +46,18 @@ class Team(db.Model):
     captain_name = db.Column(db.String(50), nullable=False)
     captain_phone = db.Column(db.String(20), nullable=False)
     status = db.Column(db.String(20), default='draft')  # draft / pending / approved
+    proof_images = db.Column(db.Text)  # JSON 数组，存社区群聊截图路径/对象路径
     created_at = db.Column(db.DateTime, default=datetime.now)
     members = db.relationship('Athlete', backref='team', lazy=True)
+
+    def get_proofs(self):
+        if not self.proof_images:
+            return []
+        try:
+            data = json.loads(self.proof_images)
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
 
 class Athlete(db.Model):
     __tablename__ = 'athlete'
@@ -135,6 +148,57 @@ def auto_sync_schema():
             db.session.rollback()
 
 auto_sync_schema()
+
+# -------------------- 图片上传辅助 --------------------
+MAX_PROOF_SIZE = 5 * 1024 * 1024  # 5MB
+ALLOWED_EXTS = {'.jpg', '.jpeg', '.png', '.webp'}
+ALLOWED_MIMES = {'image/jpeg', 'image/png', 'image/webp'}
+
+def get_supabase_storage_config():
+    url = os.environ.get('SUPABASE_URL')
+    key = os.environ.get('SUPABASE_SERVICE_KEY')
+    bucket = os.environ.get('SUPABASE_BUCKET', 'signup-proofs')
+    return url, key, bucket
+
+def upload_proof_file(file_storage):
+    """上传单张社区证明图片，返回存储路径。
+    配置了 SUPABASE_URL + SUPABASE_SERVICE_KEY 时上传到 Supabase Storage（bucket 内对象路径）。
+    未配置且是本地开发（无 DATABASE_URL）时保存到 static/uploads/proofs/。
+    """
+    ext = os.path.splitext(file_storage.filename or '')[1].lower()
+    if ext not in ALLOWED_EXTS:
+        raise Exception('仅支持 JPG / PNG / WEBP 格式图片')
+
+    filename = f"{uuid.uuid4().hex}{ext}"
+    supabase_url, supabase_key, bucket = get_supabase_storage_config()
+
+    if supabase_url and supabase_key:
+        object_path = f"teams/{filename}"
+        upload_url = f"{supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{object_path}"
+        content_type = file_storage.mimetype
+        if content_type not in ALLOWED_MIMES:
+            content_type = 'image/jpeg' if ext in ['.jpg', '.jpeg'] else ('image/png' if ext == '.png' else 'image/webp')
+        headers = {
+            'Authorization': f'Bearer {supabase_key}',
+            'apikey': supabase_key,
+            'Content-Type': content_type,
+            'x-upsert': 'true'
+        }
+        file_storage.stream.seek(0)
+        resp = requests.post(upload_url, headers=headers, data=file_storage.stream.read(), timeout=30)
+        if resp.status_code not in (200, 201):
+            raise Exception(f'图片上传失败（{resp.status_code}）：{resp.text[:200]}')
+        return object_path
+    else:
+        # 线上环境（有 DATABASE_URL）必须配置 Supabase Storage，避免存到 Render 临时盘丢失
+        if os.environ.get('DATABASE_URL'):
+            raise Exception('线上环境尚未配置 SUPABASE_URL / SUPABASE_SERVICE_KEY，无法保存审核图片')
+        upload_dir = os.path.join(app.root_path, 'static', 'uploads', 'proofs')
+        os.makedirs(upload_dir, exist_ok=True)
+        save_path = os.path.join(upload_dir, filename)
+        file_storage.stream.seek(0)
+        file_storage.save(save_path)
+        return f"/static/uploads/proofs/{filename}"
 
 # -------------------- 辅助函数 --------------------
 def get_competition_state():
@@ -268,16 +332,45 @@ def signup_create():
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency_name, emergency_phone]):
-            return render_template('public/signup/create.html', error='请填写所有必填项（小红书可选）', form_data=request.form)
+            return render_template('public/signup/create.html', error='请填写所有必填项（小红书可选），并重新选择社区证明图片。', form_data=request.form)
 
         if Team.query.filter_by(name=team_name).first():
             return render_template('public/signup/create.html', error='该团队名称已被占用，请换一个', form_data=request.form)
 
+        # 处理社区证明图片（1-3 张，单张 <= 5MB）
+        proof_files = [f for f in request.files.getlist('community_proof') if f and f.filename]
+        if len(proof_files) < 1:
+            return render_template('public/signup/create.html', error='请上传至少 1 张社区群聊截图（最多 3 张），用于证明是已存在的攀岩社区。', form_data=request.form)
+        if len(proof_files) > 3:
+            return render_template('public/signup/create.html', error='社区群聊截图最多上传 3 张，请重新选择。', form_data=request.form)
+
+        for f in proof_files:
+            ext = os.path.splitext(f.filename)[1].lower()
+            if ext not in ALLOWED_EXTS:
+                return render_template('public/signup/create.html', error='仅支持 JPG / PNG / WEBP 格式的截图。', form_data=request.form)
+            f.stream.seek(0, os.SEEK_END)
+            size = f.stream.tell()
+            f.stream.seek(0)
+            if size > MAX_PROOF_SIZE:
+                return render_template('public/signup/create.html', error='单张图片不能超过 5MB，请上传正常手机截图即可，无需手动压缩。', form_data=request.form)
+
         full_captain_phone = f'{country_code}{captain_phone}'
+        proof_paths = []
         try:
-            new_team = Team(name=team_name, slogan=team_slogan, captain_name=captain_name, captain_phone=full_captain_phone, status='draft')
+            for f in proof_files:
+                proof_paths.append(upload_proof_file(f))
+
+            new_team = Team(
+                name=team_name,
+                slogan=team_slogan,
+                captain_name=captain_name,
+                captain_phone=full_captain_phone,
+                status='draft',
+                proof_images=json.dumps(proof_paths, ensure_ascii=False)
+            )
             db.session.add(new_team)
             db.session.flush()
+
             new_captain = Athlete(
                 name=captain_name, phone=full_captain_phone, gender=captain_gender,
                 team_id=new_team.id, is_captain=True,
@@ -607,6 +700,33 @@ def admin_routes_post():
 def admin_signups():
     teams = Team.query.filter(Team.status.in_(['pending', 'approved'])).order_by(Team.created_at.desc()).all()
     return render_template('admin/admin_signups.html', teams=teams)
+
+@app.route('/admin/proof/<int:team_id>/<int:idx>')
+@admin_required
+def admin_proof_image(team_id, idx):
+    """管理员查看团队社区证明图片；私有 Bucket 通过服务端 service key 读取。"""
+    team = Team.query.get_or_404(team_id)
+    proofs = team.get_proofs()
+    if idx < 0 or idx >= len(proofs):
+        return 'Not found', 404
+    path = proofs[idx]
+
+    if path.startswith('/static/'):
+        local_path = os.path.join(app.root_path, path.lstrip('/'))
+        if os.path.exists(local_path):
+            return send_file(local_path)
+        return 'Not found', 404
+
+    supabase_url, supabase_key, bucket = get_supabase_storage_config()
+    if not supabase_url or not supabase_key:
+        return 'Storage not configured', 404
+
+    url = f"{supabase_url.rstrip('/')}/storage/v1/object/{bucket}/{path}"
+    headers = {'Authorization': f'Bearer {supabase_key}', 'apikey': supabase_key}
+    r = requests.get(url, headers=headers, timeout=30)
+    if r.status_code == 200:
+        return Response(r.content, mimetype=r.headers.get('Content-Type', 'image/jpeg'))
+    return 'Not found', 404
 
 @app.route('/admin/approve_team/<int:team_id>', methods=['POST'])
 @admin_required

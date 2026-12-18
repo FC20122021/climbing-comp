@@ -11,7 +11,7 @@
             background: #ffffff; min-height: 100vh; color: #1a418f; margin-left: 240px; padding: 30px 20px;
         }
         .container {
-            max-width: 1100px; margin: 0 auto; background: #ffffff;
+            max-width: 1200px; margin: 0 auto; background: #ffffff;
             border: 2px solid #0dac67; border-radius: 20px;
             box-shadow: 0 10px 30px rgba(13,172,103,0.08); padding: 30px 24px;
         }
@@ -27,26 +27,29 @@
             width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
             border-radius: 12px; border: 1.5px solid #0dac67;
         }
-        table { width: 100%; border-collapse: collapse; min-width: 800px; background: white; }
+        table { width: 100%; border-collapse: collapse; min-width: 1000px; background: white; }
         th, td { padding: 14px 12px; text-align: left; border-bottom: 1px solid #e8f7ef; font-size: 15px; color: #1a418f; vertical-align: top; }
         th { background: #f3dfae; font-weight: 700; white-space: nowrap; }
         tr:last-child td { border-bottom: none; }
         tr:hover td { background: #f6fdf9; }
-        
+
         .member-tags { display: flex; flex-wrap: wrap; gap: 6px; }
         .member-tag { background: #e8f7ef; padding: 4px 8px; border-radius: 6px; font-size: 13px; color: #0a8a53; }
-        
+
+        .proof-thumbs { display: flex; gap: 6px; flex-wrap: wrap; }
+        .proof-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; border: 1px solid #ccc; cursor: pointer; }
+
         .badge { padding: 4px 10px; border-radius: 6px; font-size: 13px; font-weight: 600; }
         .badge-pending { background: #fff3cd; color: #856404; }
         .badge-approved { background: #d4edda; color: #155724; }
-        
+
         .btn-approve {
             background: #0dac67; color: white; border: none; padding: 6px 12px;
             border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
             transition: background 0.2s;
         }
         .btn-approve:hover { background: #0a8a53; }
-        
+
         .empty-state { text-align: center; padding: 40px 20px; color: #1a418f; opacity: 0.6; font-size: 16px; }
         @media (max-width: 768px) {
             body { margin-left: 0; padding-top: 80px; }
@@ -69,6 +72,7 @@
                     <tr>
                         <th>队伍名称</th>
                         <th>队长信息</th>
+                        <th>社区证明截图</th>
                         <th>队员列表</th>
                         <th>报名时间</th>
                         <th>状态</th>
@@ -82,6 +86,20 @@
                         <td>
                             {{ team.captain_name }}<br>
                             <span style="font-size:13px; opacity:0.7;">{{ team.captain_phone }}</span>
+                        </td>
+                        <td>
+                            {% set proofs = team.get_proofs() %}
+                            {% if proofs %}
+                            <div class="proof-thumbs">
+                                {% for path in proofs %}
+                                <a href="{{ url_for('admin_proof_image', team_id=team.id, idx=loop.index0) }}" target="_blank">
+                                    <img src="{{ url_for('admin_proof_image', team_id=team.id, idx=loop.index0) }}" class="proof-thumb" alt="社区证明截图">
+                                </a>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <span style="color:#999; font-size:13px;">未上传</span>
+                            {% endif %}
                         </td>
                         <td>
                             <div class="member-tags">

@@ -15,6 +15,12 @@
         .full-row { grid-column: span 2; }
         .btn { width: 100%; padding: 14px; background: #0dac67; color: #fff; border: none; border-radius: 8px; font-size: 16px; font-weight: bold; cursor: pointer; margin-top: 15px; }
         .error { background: #ffebee; color: #c62828; padding: 10px; border-radius: 8px; margin-bottom: 15px; text-align: center; font-size: 14px; }
+        .proof-section { background: #e8f7ef; border: 1.5px solid #0dac67; border-radius: 12px; padding: 16px; margin-top: 10px; }
+        .proof-section label { color: #0dac67; }
+        .proof-hint { font-size: 13px; color: #555; line-height: 1.7; margin-bottom: 10px; }
+        .proof-preview { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+        .proof-preview img { width: 80px; height: 80px; object-fit: cover; border-radius: 8px; border: 1px solid #ccc; }
+        .file-error { color: #e74c3c; font-size: 13px; margin-top: 6px; }
         @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } .full-row { grid-column: span 1; } }
     </style>
 </head>
@@ -22,15 +28,26 @@
     <div class="container">
         <h1>创建新团队</h1>
         {% if error %}<div class="error">{{ error }}</div>{% endif %}
-        
-        <form method="POST">
+
+        <form method="POST" enctype="multipart/form-data" id="create-team-form">
             <div class="form-group"><label>团队名称 * (唯一凭证，请勿重名)</label>
                 <input type="text" name="team_name" required placeholder="给队伍起个响亮的名字" value="{{ form_data.get('team_name', '') if form_data else '' }}">
             </div>
             <div class="form-group"><label>团队口号 *</label>
                 <input type="text" name="team_slogan" required placeholder="例如：快乐攀岩，安全下撤" value="{{ form_data.get('team_slogan', '') if form_data else '' }}">
             </div>
-            
+
+            <div class="proof-section">
+                <label>社区群聊截图证明 *（1–3 张）</label>
+                <div class="proof-hint">
+                    请上传微信 / 小红书 / WhatsApp 或其他社交群聊截图，证明你们是一个已经存在一段时间的攀岩社区。<br>
+                    最多 3 张，单张不超过 5MB；正常手机截图直接上传即可，无需自行压缩。
+                </div>
+                <input type="file" id="community_proof" name="community_proof" accept="image/jpeg,image/png,image/webp" multiple required>
+                <div class="file-error" id="file_error"></div>
+                <div class="proof-preview" id="proof_preview"></div>
+            </div>
+
             <h3 style="font-size: 16px; margin-top: 20px; border-bottom: 1px solid #eee; padding-bottom: 5px;">队长个人信息</h3>
             <div class="grid-2">
                 <div class="form-group"><label>队长姓名 *</label>
@@ -91,7 +108,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                
+
                 <div class="form-group"><label>紧急联系人姓名 *</label>
                     <input type="text" name="emergency_name" required placeholder="例如：张三" value="{{ form_data.get('emergency_name', '') if form_data else '' }}">
                 </div>
@@ -99,9 +116,65 @@
                     <input type="tel" name="emergency_phone" required placeholder="例如：13800138000" value="{{ form_data.get('emergency_phone', '') if form_data else '' }}">
                 </div>
             </div>
-            
+
             <button type="submit" class="btn">确认创建团队</button>
         </form>
     </div>
+
+    <script>
+        const proofInput = document.getElementById('community_proof');
+        const proofPreview = document.getElementById('proof_preview');
+        const fileError = document.getElementById('file_error');
+        const MAX_SIZE = 5 * 1024 * 1024;
+
+        proofInput.addEventListener('change', function () {
+            fileError.textContent = '';
+            proofPreview.innerHTML = '';
+            const files = Array.from(this.files || []);
+            if (files.length > 3) {
+                fileError.textContent = '最多上传 3 张图片，请重新选择。';
+                this.value = '';
+                return;
+            }
+            for (const file of files) {
+                if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+                    fileError.textContent = '仅支持 JPG / PNG / WEBP 格式的截图。';
+                    this.value = '';
+                    proofPreview.innerHTML = '';
+                    return;
+                }
+                if (file.size > MAX_SIZE) {
+                    fileError.textContent = `“${file.name}” 超过 5MB，正常手机截图一般不超过 5MB，请重新选择。`;
+                    this.value = '';
+                    proofPreview.innerHTML = '';
+                    return;
+                }
+                const img = document.createElement('img');
+                img.src = URL.createObjectURL(file);
+                proofPreview.appendChild(img);
+            }
+        });
+
+        document.getElementById('create-team-form').addEventListener('submit', function (e) {
+            const files = Array.from(proofInput.files || []);
+            if (files.length < 1) {
+                e.preventDefault();
+                fileError.textContent = '请至少上传 1 张社区群聊截图。';
+                return;
+            }
+            if (files.length > 3) {
+                e.preventDefault();
+                fileError.textContent = '最多上传 3 张社区群聊截图。';
+                return;
+            }
+            for (const file of files) {
+                if (file.size > MAX_SIZE) {
+                    e.preventDefault();
+                    fileError.textContent = '单张图片不能超过 5MB。';
+                    return;
+                }
+            }
+        });
+    </script>
 </body>
 </html>
