@@ -20,7 +20,6 @@ if database_url:
         database_url = database_url.replace('postgres://', 'postgresql+psycopg2://', 1)
     elif database_url.startswith('postgresql://'):
         database_url = database_url.replace('postgresql://', 'postgresql+psycopg2://', 1)
-        
     if 'sslmode' not in database_url:
         separator = '&' if '?' in database_url else '?'
         database_url = database_url + separator + 'sslmode=require'
@@ -43,30 +42,29 @@ class Team(db.Model):
     slogan = db.Column(db.String(100), nullable=False)
     captain_name = db.Column(db.String(50), nullable=False)
     captain_phone = db.Column(db.String(20), nullable=False)
-    status = db.Column(db.String(20), default='draft') 
+    status = db.Column(db.String(20), default='draft')  # draft / pending / approved
     created_at = db.Column(db.DateTime, default=datetime.now)
     members = db.relationship('Athlete', backref='team', lazy=True)
 
 class Athlete(db.Model):
     __tablename__ = 'athlete'
     id = db.Column(db.Integer, primary_key=True)
-    number = db.Column(db.Integer, nullable=True) 
-    name = db.Column(db.String(50), nullable=False) 
+    number = db.Column(db.Integer, nullable=True)
+    name = db.Column(db.String(50), nullable=False)
     phone = db.Column(db.String(20), nullable=False)
     gender = db.Column(db.String(10), nullable=False)
     team_id = db.Column(db.Integer, db.ForeignKey('team.id'), nullable=False)
-    
     is_captain = db.Column(db.Boolean, default=False)
-    
+
     xiaohongshu = db.Column(db.String(50))
     climbing_freq = db.Column(db.String(20), nullable=False)
     climbing_years = db.Column(db.String(20), nullable=False)
     commute_time = db.Column(db.String(20), nullable=False)
     visit_days = db.Column(db.String(20), nullable=False)
-    
-    emergency_name = db.Column(db.String(50)) 
+
+    emergency_name = db.Column(db.String(50))
     emergency_phone = db.Column(db.String(20))
-    
+
     created_at = db.Column(db.DateTime, default=datetime.now)
 
 class ScoreLog(db.Model):
@@ -112,18 +110,15 @@ def auto_sync_schema():
                 if not inspector.has_table(table_name):
                     continue
                 existing_cols = {c['name'] for c in inspector.get_columns(table_name)}
-
                 for column in model.__table__.columns:
                     if column.name in existing_cols:
                         continue
-
                     col_type = column.type.compile(dialect=db.engine.dialect)
-                    parts = [f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column.name} {col_type}"]
-                    sql = " ".join(parts)
+                    sql = f"ALTER TABLE {table_name} ADD COLUMN IF NOT EXISTS {column.name} {col_type}"
                     try:
                         db.session.execute(text(sql))
                         db.session.commit()
-                    except Exception as e:
+                    except Exception:
                         db.session.rollback()
 
             if Judge.query.count() == 0:
@@ -163,7 +158,6 @@ def check_team_validity(team):
     total = len(members)
     males = sum(1 for m in members if m.gender == '男')
     females = sum(1 for m in members if m.gender == '女')
-    
     if total < 4:
         return False, f"当前 {total} 人，还差 {4-total} 人才能达到最低 4 人要求。"
     if total > 6:
@@ -264,17 +258,14 @@ def signup_create():
         captain_phone = request.form.get('captain_phone', '').strip()
         captain_gender = request.form.get('captain_gender', '').strip()
         country_code = request.form.get('country_code', '+86').strip()
-        
         xhs = request.form.get('xiaohongshu', '').strip()
         freq = request.form.get('climbing_freq', '').strip()
         years = request.form.get('climbing_years', '').strip()
         commute = request.form.get('commute_time', '').strip()
         days = request.form.get('visit_days', '').strip()
-        
         emergency_name = request.form.get('emergency_name', '').strip()
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
-        # 如果缺少必填项，带着已有的数据重新渲染
         if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency_name, emergency_phone]):
             return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）', form_data=request.form)
 
@@ -282,23 +273,15 @@ def signup_create():
             return render_template('public/signup_create.html', error='该团队名称已被占用，请换一个', form_data=request.form)
 
         full_captain_phone = f'{country_code}{captain_phone}'
-
         try:
-            new_team = Team(
-                name=team_name,
-                slogan=team_slogan,
-                captain_name=captain_name,
-                captain_phone=full_captain_phone,
-                status='draft'
-            )
+            new_team = Team(name=team_name, slogan=team_slogan, captain_name=captain_name, captain_phone=full_captain_phone, status='draft')
             db.session.add(new_team)
             db.session.flush()
-
             new_captain = Athlete(
                 name=captain_name, phone=full_captain_phone, gender=captain_gender,
                 team_id=new_team.id, is_captain=True,
                 xiaohongshu=xhs, climbing_freq=freq, climbing_years=years,
-                commute_time=commute, visit_days=days, 
+                commute_time=commute, visit_days=days,
                 emergency_name=emergency_name, emergency_phone=emergency_phone
             )
             db.session.add(new_captain)
@@ -316,8 +299,7 @@ def signup_verify():
     team = Team.query.filter_by(name=team_name).first()
     if team:
         return redirect(url_for('team_dashboard', team_name=team_name))
-    else:
-        return render_template('public/signup_entry.html', error='未找到该团队，请确认团队名称是否正确')
+    return render_template('public/signup_entry.html', error='未找到该团队，请确认团队名称是否正确')
 
 # -------------------- 团队专属页面 --------------------
 @app.route('/team/<team_name>')
@@ -327,49 +309,57 @@ def team_dashboard(team_name):
     males = sum(1 for m in members if m.gender == '男')
     females = sum(1 for m in members if m.gender == '女')
     total = len(members)
-    
     is_valid, validity_msg = check_team_validity(team)
     submitted = request.args.get('submitted') == '1'
-    
-    return render_template('public/team_dashboard.html', 
+    msg = request.args.get('msg', '')
+    error = request.args.get('error', '')
+    return render_template('public/team_dashboard.html',
                            team=team, members=members, males=males, females=females, total=total,
-                           is_valid=is_valid, validity_msg=validity_msg, submitted=submitted)
+                           is_valid=is_valid, validity_msg=validity_msg, submitted=submitted, msg=msg, error=error)
 
 @app.route('/team/<team_name>/submit', methods=['POST'])
 def submit_team(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
     if team.status != 'draft':
         return redirect(url_for('team_dashboard', team_name=team_name))
-    
     is_valid, error_msg = check_team_validity(team)
     if not is_valid:
-        return render_template('public/team_dashboard.html', team=team, members=team.members, error=f'无法提交：{error_msg}')
-        
+        return redirect(url_for('team_dashboard', team_name=team_name, error=f'无法提交：{error_msg}'))
     team.status = 'pending'
     db.session.commit()
-    
     return redirect(url_for('team_dashboard', team_name=team_name, submitted='1'))
 
+@app.route('/team/<team_name>/withdraw', methods=['POST'])
+def withdraw_team(team_name):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status == 'pending':
+        team.status = 'draft'
+        db.session.commit()
+        return redirect(url_for('team_dashboard', team_name=team_name, msg='已撤回提交，现在可以自由修改，修改完成后请重新提交审核。'))
+    return redirect(url_for('team_dashboard', team_name=team_name))
+
+# -------------------- 修改操作（已通过禁止修改，审核中修改自动撤回草稿） --------------------
 @app.route('/team/<team_name>/edit_slogan', methods=['POST'])
 def edit_slogan(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status != 'draft':
-        return render_template('public/team_dashboard.html', team=team, members=team.members, error='队伍已提交，无法修改口号')
-        
+    if team.status == 'approved':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法修改。'))
     new_slogan = request.form.get('slogan', '').strip()
     if new_slogan:
         team.slogan = new_slogan
+        if team.status == 'pending':
+            team.status = 'draft'
+            db.session.commit()
+            return redirect(url_for('team_dashboard', team_name=team_name, msg='口号已修改，队伍已自动撤回为草稿状态，请重新提交审核。'))
         db.session.commit()
     return redirect(url_for('team_dashboard', team_name=team_name))
 
 @app.route('/team/<team_name>/edit_captain', methods=['GET', 'POST'])
 def edit_captain(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    if team.status != 'draft':
-        return render_template('public/team_dashboard.html', team=team, members=team.members, error='队伍已提交，无法修改信息')
-        
+    if team.status == 'approved':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法修改。'))
     captain = Athlete.query.filter_by(team_id=team.id, is_captain=True).first()
-    
     if request.method == 'POST':
         captain.xiaohongshu = request.form.get('xiaohongshu', '').strip()
         captain.climbing_freq = request.form.get('climbing_freq', '').strip()
@@ -378,6 +368,10 @@ def edit_captain(team_name):
         captain.visit_days = request.form.get('visit_days', '').strip()
         captain.emergency_name = request.form.get('emergency_name', '').strip()
         captain.emergency_phone = request.form.get('emergency_phone', '').strip()
+        if team.status == 'pending':
+            team.status = 'draft'
+            db.session.commit()
+            return redirect(url_for('team_dashboard', team_name=team_name, msg='队长信息已修改，队伍已自动撤回为草稿状态，请重新提交审核。'))
         db.session.commit()
         return redirect(url_for('team_dashboard', team_name=team_name))
     return render_template('public/edit_captain.html', team=team, captain=captain)
@@ -385,14 +379,12 @@ def edit_captain(team_name):
 @app.route('/team/<team_name>/add_member', methods=['GET', 'POST'])
 def add_member(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
-    
-    if team.status != 'draft':
-        return render_template('public/team_dashboard.html', team=team, members=team.members, error='队伍已提交，无法添加新队员')
-        
+    if team.status == 'approved':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法添加新队员。'))
     members = Athlete.query.filter_by(team_id=team.id).all()
     if len(members) >= 6:
-        return render_template('public/team_dashboard.html', team=team, members=members, error='队伍人数已满6人')
-        
+        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍人数已满6人，无法继续添加。'))
+
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
         phone = request.form.get('phone', '').strip()
@@ -403,15 +395,12 @@ def add_member(team_name):
         years = request.form.get('climbing_years', '').strip()
         commute = request.form.get('commute_time', '').strip()
         days = request.form.get('visit_days', '').strip()
-        
         emergency_name = request.form.get('emergency_name', '').strip()
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([name, phone, gender, freq, years, commute, days]):
             return render_template('public/add_member.html', team=team, error='请填写所有必填项', form_data=request.form)
-
         full_phone = f'{country_code}{phone}'
-        
         if Athlete.query.filter_by(phone=full_phone).first():
             return render_template('public/add_member.html', team=team, error='该手机号已被注册，请检查是否填错', form_data=request.form)
 
@@ -419,17 +408,99 @@ def add_member(team_name):
             new_member = Athlete(
                 name=name, phone=full_phone, gender=gender, team_id=team.id,
                 is_captain=False, xiaohongshu=xhs, climbing_freq=freq,
-                climbing_years=years, commute_time=commute, visit_days=days, 
+                climbing_years=years, commute_time=commute, visit_days=days,
                 emergency_name=emergency_name, emergency_phone=emergency_phone
             )
             db.session.add(new_member)
+            if team.status == 'pending':
+                team.status = 'draft'
+                msg = '新队员已添加，队伍已自动撤回为草稿状态，请重新提交审核。'
+            else:
+                msg = '新队员已添加。'
             db.session.commit()
-            return redirect(url_for('team_dashboard', team_name=team_name))
+            return redirect(url_for('team_dashboard', team_name=team_name, msg=msg))
         except Exception as e:
             db.session.rollback()
             return render_template('public/add_member.html', team=team, error=f'保存失败：{str(e)}', form_data=request.form)
-            
     return render_template('public/add_member.html', team=team)
+
+@app.route('/team/<team_name>/edit_member/<int:member_id>', methods=['GET', 'POST'])
+def edit_member(team_name, member_id):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status == 'approved':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法修改队员。'))
+    member = Athlete.query.get_or_404(member_id)
+    if member.team_id != team.id:
+        return redirect(url_for('team_dashboard', team_name=team_name))
+
+    if request.method == 'POST':
+        name = request.form.get('name', '').strip()
+        phone = request.form.get('phone', '').strip()
+        gender = request.form.get('gender', '').strip()
+        country_code = request.form.get('country_code', '+86').strip()
+        xhs = request.form.get('xiaohongshu', '').strip()
+        freq = request.form.get('climbing_freq', '').strip()
+        years = request.form.get('climbing_years', '').strip()
+        commute = request.form.get('commute_time', '').strip()
+        days = request.form.get('visit_days', '').strip()
+        emergency_name = request.form.get('emergency_name', '').strip()
+        emergency_phone = request.form.get('emergency_phone', '').strip()
+
+        if not all([name, phone, gender, freq, years, commute, days]):
+            return render_template('public/edit_member.html', team=team, member=member, error='请填写所有必填项', form_data=request.form)
+        full_phone = f'{country_code}{phone}'
+        existing = Athlete.query.filter_by(phone=full_phone).first()
+        if existing and existing.id != member.id:
+            return render_template('public/edit_member.html', team=team, member=member, error='该手机号已被其他队员注册', form_data=request.form)
+
+        try:
+            member.name = name
+            member.phone = full_phone
+            member.gender = gender
+            member.xiaohongshu = xhs
+            member.climbing_freq = freq
+            member.climbing_years = years
+            member.commute_time = commute
+            member.visit_days = days
+            member.emergency_name = emergency_name
+            member.emergency_phone = emergency_phone
+            if member.is_captain:
+                team.captain_name = name
+                team.captain_phone = full_phone
+            if team.status == 'pending':
+                team.status = 'draft'
+                msg = '队员信息已修改，队伍已自动撤回为草稿状态，请重新提交审核。'
+            else:
+                msg = '队员信息已更新。'
+            db.session.commit()
+            return redirect(url_for('team_dashboard', team_name=team_name, msg=msg))
+        except Exception as e:
+            db.session.rollback()
+            return render_template('public/edit_member.html', team=team, member=member, error=f'保存失败：{str(e)}', form_data=request.form)
+    return render_template('public/edit_member.html', team=team, member=member)
+
+@app.route('/team/<team_name>/delete_member/<int:member_id>', methods=['POST'])
+def delete_member(team_name, member_id):
+    team = Team.query.filter_by(name=team_name).first_or_404()
+    if team.status == 'approved':
+        return redirect(url_for('team_dashboard', team_name=team_name, error='队伍已通过审核，信息已锁定，无法删除队员。'))
+    member = Athlete.query.get_or_404(member_id)
+    if member.team_id != team.id:
+        return redirect(url_for('team_dashboard', team_name=team_name))
+    if member.is_captain:
+        return redirect(url_for('team_dashboard', team_name=team_name, error='不能删除队长。如需更改队长信息，请使用编辑功能。'))
+    try:
+        db.session.delete(member)
+        if team.status == 'pending':
+            team.status = 'draft'
+            msg = '队员已删除，队伍已自动撤回为草稿状态，请修改完成后重新提交审核。'
+        else:
+            msg = '队员已删除。'
+        db.session.commit()
+        return redirect(url_for('team_dashboard', team_name=team_name, msg=msg))
+    except Exception as e:
+        db.session.rollback()
+        return redirect(url_for('team_dashboard', team_name=team_name, error=f'删除失败：{str(e)}'))
 
 # -------------------- 裁判登录与打分 --------------------
 @app.route('/judge/login', methods=['GET'])
@@ -559,11 +630,10 @@ def export_signups():
             team_status = status_map.get(athlete.team.status, '未知')
         else:
             team_status = '个人'
-            
         ws.append([
             athlete.number or '', athlete.name, athlete.gender or '', athlete.phone, athlete.xiaohongshu or '',
             athlete.climbing_freq or '', athlete.climbing_years or '', athlete.commute_time or '', athlete.visit_days or '',
-            athlete.emergency_name or '', athlete.emergency_phone or '', athlete.team.name if athlete.team else '个人', '是' if athlete.is_captain else '否', team_status, 
+            athlete.emergency_name or '', athlete.emergency_phone or '', athlete.team.name if athlete.team else '个人', '是' if athlete.is_captain else '否', team_status,
             athlete.created_at.strftime('%Y-%m-%d %H:%M:%S') if athlete.created_at else ''
         ])
     output = BytesIO(); wb.save(output); output.seek(0)
