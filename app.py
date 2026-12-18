@@ -190,7 +190,8 @@ def get_athlete_final_scores(athlete_id):
     return {'total_score': round(total_score, 1), 'top_count': top_count, 'zone_count': zone_count, 'total_fail_attempts': total_fail_attempts, 'per_route': per_route}
 
 def get_leaderboard_data():
-    athletes = Athlete.query.all(); leaderboard = []
+    athletes = Athlete.query.join(Team).filter(Athlete.team_id.isnot(None)).all()
+    leaderboard = []
     for athlete in athletes:
         if not ScoreLog.query.filter_by(athlete_id=athlete.id, status='valid').first(): continue
         stats = get_athlete_final_scores(athlete.id)
@@ -238,16 +239,16 @@ def competitions():
 
 @app.route('/competitions/ale2_women')
 def competition_ale2_women():
-    return render_template('public/competition_ale2_women.html')
+    return render_template('public/competitions/ale2_women.html')
 
 @app.route('/competitions/ale2_opening')
 def competition_ale2_opening():
-    return render_template('public/competition_ale2_opening.html')
+    return render_template('public/competitions/ale2_opening.html')
 
 # -------------------- 报名逻辑 --------------------
 @app.route('/signup', methods=['GET'])
 def signup():
-    return render_template('public/signup_entry.html')
+    return render_template('public/signup/entry.html')
 
 @app.route('/signup/create', methods=['GET', 'POST'])
 def signup_create():
@@ -267,10 +268,10 @@ def signup_create():
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency_name, emergency_phone]):
-            return render_template('public/signup_create.html', error='请填写所有必填项（小红书可选）', form_data=request.form)
+            return render_template('public/signup/create.html', error='请填写所有必填项（小红书可选）', form_data=request.form)
 
         if Team.query.filter_by(name=team_name).first():
-            return render_template('public/signup_create.html', error='该团队名称已被占用，请换一个', form_data=request.form)
+            return render_template('public/signup/create.html', error='该团队名称已被占用，请换一个', form_data=request.form)
 
         full_captain_phone = f'{country_code}{captain_phone}'
         try:
@@ -289,9 +290,9 @@ def signup_create():
             return redirect(url_for('team_dashboard', team_name=team_name))
         except Exception as e:
             db.session.rollback()
-            return render_template('public/signup_create.html', error=f"建队失败：{str(e)}", form_data=request.form)
+            return render_template('public/signup/create.html', error=f"建队失败：{str(e)}", form_data=request.form)
 
-    return render_template('public/signup_create.html')
+    return render_template('public/signup/create.html')
 
 @app.route('/signup/verify', methods=['POST'])
 def signup_verify():
@@ -299,7 +300,7 @@ def signup_verify():
     team = Team.query.filter_by(name=team_name).first()
     if team:
         return redirect(url_for('team_dashboard', team_name=team_name))
-    return render_template('public/signup_entry.html', error='未找到该团队，请确认团队名称是否正确')
+    return render_template('public/signup/entry.html', error='未找到该团队，请确认团队名称是否正确')
 
 # -------------------- 团队专属页面 --------------------
 @app.route('/team/<team_name>')
@@ -314,10 +315,9 @@ def team_dashboard(team_name):
     msg = request.args.get('msg', '')
     error = request.args.get('error', '')
 
-    # 只有草稿状态才允许进入编辑模式
     edit_mode = (request.args.get('edit') == '1') and (team.status == 'draft')
 
-    return render_template('public/team_dashboard.html',
+    return render_template('public/signup/team_dashboard.html',
                            team=team, members=members, males=males, females=females, total=total,
                            is_valid=is_valid, validity_msg=validity_msg,
                            submitted=submitted, msg=msg, error=error, edit_mode=edit_mode)
@@ -336,7 +336,6 @@ def submit_team(team_name):
 
 @app.route('/team/<team_name>/withdraw', methods=['POST'])
 def withdraw_team(team_name):
-    """保留的兼容路由，前端不再使用"""
     team = Team.query.filter_by(name=team_name).first_or_404()
     if team.status == 'pending':
         team.status = 'draft'
@@ -346,7 +345,6 @@ def withdraw_team(team_name):
 
 @app.route('/team/<team_name>/withdraw_and_edit', methods=['POST'])
 def withdraw_and_edit(team_name):
-    """用户确认撤回后，状态变为草稿并进入编辑模式"""
     team = Team.query.filter_by(name=team_name).first_or_404()
     if team.status in ['pending', 'approved']:
         team.status = 'draft'
@@ -355,7 +353,7 @@ def withdraw_and_edit(team_name):
                                 msg='已撤回报名并进入编辑模式。修改完成后请点击“完成编辑”，然后重新提交审核。'))
     return redirect(url_for('team_dashboard', team_name=team_name, edit='1'))
 
-# -------------------- 修改操作：只有草稿状态可执行，操作后保持在编辑模式 --------------------
+# -------------------- 修改操作：只有草稿状态可执行 --------------------
 @app.route('/team/<team_name>/edit_slogan', methods=['POST'])
 def edit_slogan(team_name):
     team = Team.query.filter_by(name=team_name).first_or_404()
@@ -383,7 +381,7 @@ def edit_captain(team_name):
         captain.emergency_phone = request.form.get('emergency_phone', '').strip()
         db.session.commit()
         return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='队长信息已修改。'))
-    return render_template('public/edit_captain.html', team=team, captain=captain)
+    return render_template('public/signup/edit_captain.html', team=team, captain=captain)
 
 @app.route('/team/<team_name>/add_member', methods=['GET', 'POST'])
 def add_member(team_name):
@@ -408,10 +406,10 @@ def add_member(team_name):
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([name, phone, gender, freq, years, commute, days]):
-            return render_template('public/add_member.html', team=team, error='请填写所有必填项', form_data=request.form)
+            return render_template('public/signup/add_member.html', team=team, error='请填写所有必填项', form_data=request.form)
         full_phone = f'{country_code}{phone}'
-        if Athlete.query.filter_by(phone=full_phone).first():
-            return render_template('public/add_member.html', team=team, error='该手机号已被注册，请检查是否填错', form_data=request.form)
+        if Athlete.query.filter(Athlete.phone == full_phone, Athlete.team_id.isnot(None)).first():
+            return render_template('public/signup/add_member.html', team=team, error='该手机号已被注册，请检查是否填错', form_data=request.form)
 
         try:
             new_member = Athlete(
@@ -425,8 +423,8 @@ def add_member(team_name):
             return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='新队员已添加。'))
         except Exception as e:
             db.session.rollback()
-            return render_template('public/add_member.html', team=team, error=f'保存失败：{str(e)}', form_data=request.form)
-    return render_template('public/add_member.html', team=team)
+            return render_template('public/signup/add_member.html', team=team, error=f'保存失败：{str(e)}', form_data=request.form)
+    return render_template('public/signup/add_member.html', team=team)
 
 @app.route('/team/<team_name>/edit_member/<int:member_id>', methods=['GET', 'POST'])
 def edit_member(team_name, member_id):
@@ -451,11 +449,11 @@ def edit_member(team_name, member_id):
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([name, phone, gender, freq, years, commute, days]):
-            return render_template('public/edit_member.html', team=team, member=member, error='请填写所有必填项', form_data=request.form)
+            return render_template('public/signup/edit_member.html', team=team, member=member, error='请填写所有必填项', form_data=request.form)
         full_phone = f'{country_code}{phone}'
-        existing = Athlete.query.filter_by(phone=full_phone).first()
+        existing = Athlete.query.filter(Athlete.phone == full_phone, Athlete.team_id.isnot(None)).first()
         if existing and existing.id != member.id:
-            return render_template('public/edit_member.html', team=team, member=member, error='该手机号已被其他队员注册', form_data=request.form)
+            return render_template('public/signup/edit_member.html', team=team, member=member, error='该手机号已被其他队员注册', form_data=request.form)
 
         try:
             member.name = name
@@ -475,8 +473,8 @@ def edit_member(team_name, member_id):
             return redirect(url_for('team_dashboard', team_name=team_name, edit='1', msg='队员信息已更新。'))
         except Exception as e:
             db.session.rollback()
-            return render_template('public/edit_member.html', team=team, member=member, error=f'保存失败：{str(e)}', form_data=request.form)
-    return render_template('public/edit_member.html', team=team, member=member)
+            return render_template('public/signup/edit_member.html', team=team, member=member, error=f'保存失败：{str(e)}', form_data=request.form)
+    return render_template('public/signup/edit_member.html', team=team, member=member)
 
 @app.route('/team/<team_name>/delete_member/<int:member_id>', methods=['POST'])
 def delete_member(team_name, member_id):
@@ -495,6 +493,11 @@ def delete_member(team_name, member_id):
     except Exception as e:
         db.session.rollback()
         return redirect(url_for('team_dashboard', team_name=team_name, edit='1', error=f'删除失败：{str(e)}'))
+
+# -------------------- 报名成功海报页 --------------------
+@app.route('/poster')
+def poster():
+    return render_template('public/signup/poster.html')
 
 # -------------------- 裁判登录与打分 --------------------
 @app.route('/judge/login', methods=['GET'])
@@ -527,7 +530,7 @@ def judge_dashboard():
 @app.route('/api/athlete/<int:number>')
 @judge_required
 def api_get_athlete(number):
-    athlete = Athlete.query.filter_by(number=number).first()
+    athlete = Athlete.query.filter(Athlete.number == number, Athlete.team_id.isnot(None)).first()
     return jsonify({'name': athlete.name, 'id': athlete.id}) if athlete else (jsonify({'error': '选手不存在'}), 404)
 
 @app.route('/api/submit_score', methods=['POST'])
@@ -542,7 +545,7 @@ def api_submit_score():
     athlete_number = int(judge_username[5:]) if judge_username.startswith('judge') and judge_username[5:].isdigit() else data.get('athlete_number')
     if not athlete_number or not route_id or result not in ['fail', 'zone', 'top']:
         return jsonify({'error': '参数错误'}), 400
-    athlete = Athlete.query.filter_by(number=athlete_number).first()
+    athlete = Athlete.query.filter(Athlete.number == athlete_number, Athlete.team_id.isnot(None)).first()
     if not athlete: return jsonify({'error': '选手不存在'}), 404
     if not Route.query.get(route_id): return jsonify({'error': '线路不存在'}), 404
     if ScoreLog.query.filter_by(athlete_id=athlete.id, route_id=route_id, result='top', status='valid').first():
@@ -584,7 +587,8 @@ def leaderboard_page():
 @app.route('/admin/lottery')
 @admin_required
 def admin_lottery():
-    return render_template('admin/admin_lottery.html', athletes=Athlete.query.filter(Athlete.number.isnot(None)).order_by(Athlete.number).all())
+    athletes = Athlete.query.join(Team).filter(Athlete.team_id.isnot(None), Athlete.number.isnot(None)).order_by(Athlete.number).all()
+    return render_template('admin/admin_lottery.html', athletes=athletes)
 
 @app.route('/admin/routes', methods=['GET'])
 @admin_required
@@ -615,7 +619,7 @@ def admin_approve_team(team_id):
 @app.route('/admin/export_signups')
 @admin_required
 def export_signups():
-    athletes = Athlete.query.order_by(Athlete.created_at.desc()).all()
+    athletes = Athlete.query.join(Team).filter(Team.status.in_(['pending', 'approved'])).order_by(Athlete.created_at.desc()).all()
     wb = Workbook(); ws = wb.active; ws.title = "报名记录"
     ws.append(['编号', '姓名', '性别', '手机号', '小红书', '攀岩频率', '攀岩年限', '来馆交通耗时', '主要时段', '紧急联系人姓名', '紧急联系人电话', '所属团队', '是否为队长', '审核状态', '报名时间'])
     for athlete in athletes:
@@ -654,7 +658,7 @@ def admin_import_post():
         try: number = int(raw_number)
         except (ValueError, TypeError):
             errors.append(f"第{row_idx}行：编号 '{raw_number}' 不是有效数字，已跳过"); skipped += 1; continue
-        athlete = Athlete.query.filter_by(name=raw_name).first()
+        athlete = Athlete.query.join(Team).filter(Athlete.team_id.isnot(None), Athlete.name == raw_name).first()
         if athlete: athlete.number = number; updated += 1
         else: errors.append(f"第{row_idx}行：姓名 '{raw_name}' 未找到，已跳过"); skipped += 1
     db.session.commit()
@@ -679,7 +683,8 @@ def admin_start():
 @admin_required
 def create_judge_accounts():
     created = 0; skipped = 0
-    for athlete in Athlete.query.filter(Athlete.number.isnot(None)).all():
+    athletes = Athlete.query.join(Team).filter(Athlete.team_id.isnot(None), Athlete.number.isnot(None)).all()
+    for athlete in athletes:
         username = f'judge{athlete.number}'
         if Judge.query.filter_by(username=username).first(): skipped += 1; continue
         db.session.add(Judge(username=username, password='ale26666', role='judge')); created += 1
@@ -699,7 +704,8 @@ def export_ranking():
 @app.route('/admin/export_route_details')
 @admin_required
 def export_route_details():
-    athletes = Athlete.query.all(); routes = Route.query.all()
+    athletes = Athlete.query.join(Team).filter(Athlete.team_id.isnot(None)).all()
+    routes = Route.query.all()
     wb = Workbook(); ws = wb.active; ws.title = "线路明细"
     ws.append(['选手编号', '姓名'] + [r.name for r in routes])
     for a in athletes:
