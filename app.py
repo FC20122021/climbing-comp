@@ -161,10 +161,7 @@ def get_supabase_storage_config():
     return url, key, bucket
 
 def upload_proof_file(file_storage):
-    """上传单张社区证明图片，返回存储路径。
-    配置了 SUPABASE_URL + SUPABASE_SERVICE_KEY 时上传到 Supabase Storage（bucket 内对象路径）。
-    未配置且是本地开发（无 DATABASE_URL）时保存到 static/uploads/proofs/。
-    """
+    """上传单张社区证明图片，返回存储路径。"""
     ext = os.path.splitext(file_storage.filename or '')[1].lower()
     if ext not in ALLOWED_EXTS:
         raise Exception('仅支持 JPG / PNG / WEBP 格式图片')
@@ -185,12 +182,11 @@ def upload_proof_file(file_storage):
             'x-upsert': 'true'
         }
         file_storage.stream.seek(0)
-        resp = requests.post(upload_url, headers=headers, data=file_storage.stream.read(), timeout=30)
+        resp = requests.post(upload_url, headers=headers, data=file_storage.stream.read(), timeout=60)
         if resp.status_code not in (200, 201):
             raise Exception(f'图片上传失败（{resp.status_code}）：{resp.text[:200]}')
         return object_path
     else:
-        # 线上环境（有 DATABASE_URL）必须配置 Supabase Storage，避免存到 Render 临时盘丢失
         if os.environ.get('DATABASE_URL'):
             raise Exception('线上环境尚未配置 SUPABASE_URL / SUPABASE_SERVICE_KEY，无法保存审核图片')
         upload_dir = os.path.join(app.root_path, 'static', 'uploads', 'proofs')
@@ -316,6 +312,13 @@ def signup():
 
 @app.route('/signup/create', methods=['GET', 'POST'])
 def signup_create():
+    is_ajax = request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+
+    def error_response(msg, status=200):
+        if is_ajax:
+            return jsonify({'success': False, 'error': msg}), status
+        return render_template('public/signup/create.html', error=msg, form_data=request.form)
+
     if request.method == 'POST':
         team_name = request.form.get('team_name', '').strip()
         team_slogan = request.form.get('team_slogan', '').strip()
@@ -332,27 +335,26 @@ def signup_create():
         emergency_phone = request.form.get('emergency_phone', '').strip()
 
         if not all([team_name, team_slogan, captain_name, captain_phone, captain_gender, freq, years, commute, days, emergency_name, emergency_phone]):
-            return render_template('public/signup/create.html', error='请填写所有必填项（小红书可选），并重新选择社区证明图片。', form_data=request.form)
+            return error_response('请填写所有必填项（小红书可选），并重新选择社区证明图片。')
 
         if Team.query.filter_by(name=team_name).first():
-            return render_template('public/signup/create.html', error='该团队名称已被占用，请换一个', form_data=request.form)
+            return error_response('该团队名称已被占用，请换一个。')
 
-        # 处理社区证明图片（1-3 张，单张 <= 5MB）
         proof_files = [f for f in request.files.getlist('community_proof') if f and f.filename]
         if len(proof_files) < 1:
-            return render_template('public/signup/create.html', error='请上传至少 1 张社区群聊截图（最多 3 张），用于证明是已存在的攀岩社区。', form_data=request.form)
+            return error_response('请上传至少 1 张社区群聊截图（最多 3 张），用于证明是已存在的攀岩社区。')
         if len(proof_files) > 3:
-            return render_template('public/signup/create.html', error='社区群聊截图最多上传 3 张，请重新选择。', form_data=request.form)
+            return error_response('社区群聊截图最多上传 3 张，请重新选择。')
 
         for f in proof_files:
             ext = os.path.splitext(f.filename)[1].lower()
             if ext not in ALLOWED_EXTS:
-                return render_template('public/signup/create.html', error='仅支持 JPG / PNG / WEBP 格式的截图。', form_data=request.form)
+                return error_response('仅支持 JPG / PNG / WEBP 格式的截图。')
             f.stream.seek(0, os.SEEK_END)
             size = f.stream.tell()
             f.stream.seek(0)
             if size > MAX_PROOF_SIZE:
-                return render_template('public/signup/create.html', error='单张图片不能超过 5MB，请上传正常手机截图即可，无需手动压缩。', form_data=request.form)
+                return error_response('单张图片不能超过 5MB，正常手机截图直接上传即可，无需手动压缩。')
 
         full_captain_phone = f'{country_code}{captain_phone}'
         proof_paths = []
@@ -380,10 +382,14 @@ def signup_create():
             )
             db.session.add(new_captain)
             db.session.commit()
-            return redirect(url_for('team_dashboard', team_name=team_name))
+
+            redirect_url = url_for('team_dashboard', team_name=team_name)
+            if is_ajax:
+                return jsonify({'success': True, 'redirect_url': redirect_url})
+            return redirect(redirect_url)
         except Exception as e:
             db.session.rollback()
-            return render_template('public/signup/create.html', error=f"建队失败：{str(e)}", form_data=request.form)
+            return error_response(f"建队失败：{str(e)}")
 
     return render_template('public/signup/create.html')
 
@@ -405,6 +411,7 @@ def team_dashboard(team_name):
     total = len(members)
     is_valid, validity_msg = check_team_validity(team)
     submitted = request.args.get('submitted') == '1'
+    created = request.args.get('created') == '1'
     msg = request.args.get('msg', '')
     error = request.args.get('error', '')
 
@@ -413,7 +420,7 @@ def team_dashboard(team_name):
     return render_template('public/signup/team_dashboard.html',
                            team=team, members=members, males=males, females=females, total=total,
                            is_valid=is_valid, validity_msg=validity_msg,
-                           submitted=submitted, msg=msg, error=error, edit_mode=edit_mode)
+                           submitted=submitted, created=created, msg=msg, error=error, edit_mode=edit_mode)
 
 @app.route('/team/<team_name>/submit', methods=['POST'])
 def submit_team(team_name):
@@ -704,7 +711,6 @@ def admin_signups():
 @app.route('/admin/proof/<int:team_id>/<int:idx>')
 @admin_required
 def admin_proof_image(team_id, idx):
-    """管理员查看团队社区证明图片；私有 Bucket 通过服务端 service key 读取。"""
     team = Team.query.get_or_404(team_id)
     proofs = team.get_proofs()
     if idx < 0 or idx >= len(proofs):
